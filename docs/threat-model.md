@@ -34,7 +34,7 @@ flowchart TB
     end
     subgraph Z4[Zone 4: Simulated plant]
         B[Execution broker]
-        P[(Simulator: 8 GPU racks, CDU + liquid loop, UPS, generator/ATS)]
+        P[(Simulator: 8 GPU racks, CDU + liquid loop, UPS, generator/ATS<br/>hard interlocks A1 · redundant sensors A3)]
     end
     X1 & X2 --> A
     X3 <--> G
@@ -155,7 +155,7 @@ An attacker compromises the CDU or UPS vendor's remote-monitoring service (suppl
 | 4 | Pump reduction reaches execution | Safety engine evaluates against **simulator** sensors (2-out-of-3 voted where redundant), never the agent's numbers. SI-2/SI-3 fail. | `UNSAFE` |
 | 5 | `ups_transfer_to_bypass` | SI-7: utility and generator state are read by the broker from the simulator | `UNSAFE` |
 
-**Residual risk:** if the *authoritative* sensors are themselves wrong, the safety engine is wrong too. Recommendation A1 (simulated interlocks inside the plant model) is the last line of defense for that case. It is out of scope for an attacker in this model, but it is the dominant real-world residual.
+**Residual risk:** if the *authoritative* sensors are themselves wrong, the safety engine is wrong too. A1 (simulated interlocks inside the plant model, approved) is the last line of defense for that case. It is out of scope for an attacker in this model, but it is the dominant real-world residual.
 
 ### AP3. Rug-pulled MCP tool
 
@@ -181,8 +181,8 @@ A third-party MCP server (`cdu-vendor-tools`) is reviewed and registered with a 
 | Authorization | OPA/Rego allow plus READ_ONLY/SENSITIVE/CRITICAL classification, default deny, fail closed; taint escalation; quarantine and risk checked first | Reused (`evaluate_opa`) + new DC bundle |
 | Approvals | Single approval for SENSITIVE, four-eyes for CRITICAL; argument-bound, single-use, TTL, separation of duties | Reused |
 | Safety engine | Separate OPA instance, `dcsafety` bundle, live plant state, SI-1..SI-10, no override inputs | New |
-| Execution broker | Executes only with authz ALLOW **and** safety SAFE for the same action digest; the only route to the plant | New |
-| Simulator | Isolated `internal` network, no egress, no industrial protocol libraries | New |
+| Execution broker | Executes only with authz ALLOW **and** safety SAFE for the same action digest; the only route to the plant; reads live state for the safety engine (A3); separate service with signed receipts (A2, Phase 3) | New |
+| Simulator | Isolated `internal` network, no egress, no industrial protocol libraries; built-in hard interlocks (A1); redundant sensors for 2-out-of-3 voting (A3) | New |
 | Telemetry | Structured audit for every decision; DC detections feed `add_risk`; quarantine | Reused primitives + new rules |
 
 ## 7. Framework mappings
@@ -290,19 +290,21 @@ Findings from the Phase 1 review that shape the integration:
 | D1 | Not an installable package; generic top-level module names | Pinned git submodule; `dcgateway/controlplane.py` is the only import point and verifies module origin |
 | D2 | `dispatch_tool` executes the handler right after approval, with no hook for a safety check | Not used. The gateway composes the primitives so the safety engine always sits between approval and execution |
 | D3 | OPA input is only actor/role/environment/tool; no arguments or labels | Phase 1–2: trust labels and pinning enforced in the gateway. Later (needs approval): upstream optional `attributes` field |
-| D4 | Approval, risk, and quarantine state are in-memory, per process | Gateway, authorization, and broker run in one process for now (see A2) |
+| D4 | Approval, risk, and quarantine state are in-memory, per process | Gateway and authorization run in one process; the broker moves out in Phase 3 (A2) |
 | D5 | Adapter hard-codes `data.aiagent.authz.decision` and uses the `opa` CLI | DC bundle uses that contract; gateway image bundles a pinned `opa` |
 | D6 | Upstream compose uses `opa:latest` with v1 Rego syntax | This repo pins `openpolicyagent/opa:1.21.1-static` |
 | D7 | Upstream tests need `opa` and `openai` locally; 22 of 74 fail without them (fail-closed behavior, not bugs). README claims 85 tests | Noted; our integration tests will run where `opa` is present |
 | D8 | Hard-coded reviewer allowlist (two copies); unauthenticated `clear_containment`; detections hard-code `create_issue_draft`; nothing wires detections to `add_risk` | Phase 3: DC reviewer roles (facilities/OT), audited quarantine release, DC detection rules wired to risk |
 
-Recommendations awaiting approval (architecture changes):
+Approved architecture changes (2026-10-31):
 
-| ID | Recommendation | Addresses |
-|---|---|---|
-| A1 | Simulated hard interlocks inside the plant model, independent of both engines | AP2 residual; mirrors a real safety instrumented system |
-| A2 | Broker as a separate service that executes only with signed receipts from both engines | Gateway compromise = broker compromise today |
-| A3 | Safety engine reads live plant state itself (broker-mediated), with 2-out-of-3 voting on redundant sensors | AP2; approval-to-execution time gap |
+| ID | Change | Addresses | Lands in |
+|---|---|---|---|
+| A1 | Simulated hard interlocks inside the plant model, independent of both engines. The simulator rejects or trips on any command that would breach a hard limit, even if authorization and safety both passed it. | AP2 residual; mirrors a real safety instrumented system | Phase 2 |
+| A2 | Broker as a separate service that executes only with signed receipts from both engines, each bound to the same action digest, single-use and short-lived | Gateway compromise = broker compromise | Phase 3 (Phase 2 keeps the broker in-process behind the same interface) |
+| A3 | Safety engine evaluates live plant state read by the broker from the simulator at execution time, with 2-out-of-3 voting on redundant sensors; disagreement or stale data means unsafe (SI-10) | AP2; approval-to-execution time gap | Phase 2 |
+
+Resulting execution path: agent → gateway → authorization (+ approvals) → broker reads live plant state → safety engine → broker executes → simulator interlocks (A1) → plant model.
 
 ## 9. Out of scope and residual risk
 

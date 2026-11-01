@@ -13,12 +13,14 @@ A security gateway that lets an AI agent operate a simulated GPU data center wit
 flowchart LR
     A[AI agent] --> G[MCP security gateway<br/>identity · tool registry ·<br/>description pinning · trust labels]
     G --> Z[OPA/Rego authorization<br/>reused control plane]
-    Z --> S[Independent physical<br/>safety engine<br/>separate bundle, no override]
-    S --> B[Execution broker<br/>runs only if both pass]
-    B --> P[(Simulated data center<br/>8 GPU racks · liquid cooling ·<br/>UPS · generator)]
+    Z --> B[Execution broker<br/>runs only if both pass]
+    B <-- live plant state --> S[Independent physical<br/>safety engine<br/>separate bundle, no override]
+    B --> P[(Simulated data center<br/>8 GPU racks · liquid cooling ·<br/>UPS · generator<br/>+ hard interlocks)]
     P -. telemetry .-> T[Detection · risk scoring ·<br/>quarantine · audit]
     T -.-> G
 ```
+
+The broker asks the safety engine about each action using plant state it reads from the simulator at execution time (redundant sensors, 2-out-of-3 voted), never values the agent supplied. The simulator also enforces its own hard interlocks, as a last line of defense if both engines are wrong. In Phase 3 the broker becomes a separate service that executes only with signed receipts from both engines.
 
 Authorization, approvals, risk scoring, quarantine, and audit come from [ai-agent-security-control-plane](https://github.com/georgesaks/ai-agent-security-control-plane). It is **imported** as a pinned git submodule (`vendor/`), not copied. `src/dcgateway/controlplane.py` is the only module that touches it.
 
