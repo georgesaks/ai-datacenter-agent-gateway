@@ -1,1 +1,1 @@
-Unit tests for dcgateway and dcsim components (Phase 2+).
+Unit tests for the simulator, sensor voting, tool registry, and execution broker. No external tools needed.

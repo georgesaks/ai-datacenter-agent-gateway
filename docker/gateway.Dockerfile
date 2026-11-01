@@ -8,8 +8,11 @@ COPY --from=opa /opa /usr/local/bin/opa
 RUN useradd --create-home --uid 10001 gateway
 WORKDIR /app
 COPY vendor/ai-agent-security-control-plane /app/vendor/ai-agent-security-control-plane
-COPY policies/authz /app/policies/authz
+RUN pip install --no-cache-dir "mcp>=1.29,<2" "jsonschema>=4.26,<5"
+COPY policies /app/policies
+COPY config /app/config
 COPY src /app/src
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER gateway
-CMD ["python", "-m", "dcgateway"]
+# MCP over stdio; needs AGENT_IDENTITY_SIGNING_SECRET and DCGW_AGENT_TOKEN.
+CMD ["python", "-m", "dcgateway", "serve"]

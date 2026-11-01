@@ -31,8 +31,8 @@ def test_no_latest_tags():
 
 
 def test_authz_and_safety_bundles_use_separate_packages():
-    authz = (ROOT / "policies/authz").glob("*.rego")
-    safety = (ROOT / "policies/safety").glob("*.rego")
+    authz = [f for f in (ROOT / "policies/authz").glob("*.rego") if not f.stem.endswith("_test")]
+    safety = [f for f in (ROOT / "policies/safety").glob("*.rego") if not f.stem.endswith("_test")]
 
     def packages(files):
         return {re.search(r"^package\s+(\S+)", f.read_text(encoding="utf-8"), re.MULTILINE).group(1)

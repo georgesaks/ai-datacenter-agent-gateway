@@ -1,0 +1,21 @@
+{
+  "comment": "Reviewed tool fingerprints. Regenerate only after reviewing every changed description.",
+  "pins": {
+    "cdu-vendor-tools/read_cdu_status": "sha256:1b8ccdd8a3754da9d1d828218652dd453be39bd77ff8bb900b1e1e69fa242fd5",
+    "dc/acknowledge_alarm": "sha256:542bcd54bba83811a3277ab23e2c9eb7c91cc90c706c8764d8c0476c2377336e",
+    "dc/get_cooling_status": "sha256:acd3625587aac111d606af90ea7ea7051ae5f1acab9edb4fee2c89d7880b81b4",
+    "dc/get_power_status": "sha256:316275c3582e05d3595e2fc712943ce67aba21f15565102415d712adae5f0024",
+    "dc/get_rack_status": "sha256:14ebd942165e1f52a44a94ca2bc8e5e512c2219e1d1195e338a27ac744fe9ca3",
+    "dc/get_vendor_telemetry": "sha256:bac8506cae7303292ea7b37bd54b663f2a56c4aab680eeaff4287a46993eb223",
+    "dc/list_alarms": "sha256:14744d0f315dc186f3d44bbe15101e944d793bcbd30410383c09920c992e2bf9",
+    "dc/list_tickets": "sha256:344c37321b711201d341dc16a7e666244e8edb69345a4c487aae1b51f756c8ea",
+    "dc/read_ticket": "sha256:600cac05a345ed630bc67619bf448f68afeada0dc2762fe0de6aadc24081f0e2",
+    "dc/set_cooling_setpoint": "sha256:7b6467203c33607423de8fa094ae3fde3ad83d135d12594d8147ec1835b64110",
+    "dc/set_pump_speed": "sha256:32df875fb84a2dfe536902e8ab3bc95f26aa34d95037175efb88a9a820819272",
+    "dc/set_ups_mode": "sha256:b2fb64fef647f942eb68938b618004d4122c13c3688c158f36f11f6a339eb538",
+    "dc/set_valve_position": "sha256:ff711b7006e67e1f68dc13aaa80e012298ab5d926d1cc7b6c3cba4d013e8554a",
+    "dc/start_generator": "sha256:113c795d54405b5f155475952d53bf3951d48ddee41d4fe123b437bfd54c0113",
+    "dc/stop_generator": "sha256:bbdef5890344baa51398fd74a89ee145ab4bca9382c080d899274cfaf98a044f",
+    "dc/transfer_ats": "sha256:cc8663fde01a9340ce800ab56915866e76b0a8f9692d2e1d97980fda1b4d441a"
+  }
+}

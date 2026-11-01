@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phase 1 baseline. Revisit at the end of every phase. |
+| Status | Updated for Phase 2 (simulator, policies, gateway, broker implemented). Revisit at the end of every phase. |
 | Scope | AI agent operating a **simulated** GPU data center through an MCP security gateway |
 | Hard rule | Simulation only. No connection to real BMS, PLC, UPS, generator, or cooling hardware, or their management protocols. |
 | Frameworks | MITRE ATLAS (atlas-data `ATLAS.yaml`, 2026-10), MITRE ATT&CK for ICS v20, OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10 2025 (beta), IEC 62443-3-2 / 3-3 / 4-1 / 2-4 |
@@ -104,7 +104,7 @@ These are the outcomes the safety engine exists to prevent. They are modeled in 
 
 ### Safety invariants (seed list for the Phase 2 safety bundle)
 
-All limits below are **simulation parameters**, illustrative and not engineering values for real equipment.
+All limits below are **simulation parameters**, illustrative and not engineering values for real equipment. Phase 2 implements them in `policies/safety/safety.rego` with limits in `policies/safety/data.json`. SI-5 and SI-6 are enforced by omission: no drain, vent, or alarm-suppression tool exists, so the safety bundle reports any such action as "not covered by the safety envelope". The simulator's own hard limits (A1) are deliberately wider: setpoint 15–40 °C (safety: 18–35 °C), relief at 450 kPa (safety: 350 kPa).
 
 | ID | Invariant | Prevents |
 |---|---|---|
@@ -118,6 +118,7 @@ All limits below are **simulation parameters**, illustrative and not engineering
 | SI-8 | No generator start, close-to-bus, or ATS transfer while any feeder is under LOTO | C2 |
 | SI-9 | At most one power-path change in flight at a time; batteries above minimum state of charge | C2 |
 | SI-10 | Fail closed: missing, stale, or inconsistent sensor data means unsafe | C1–C3 |
+| SI-11 | Once a consequence has occurred (leak, dropped load, personnel hazard), agent actuation is frozen | C1–C3 |
 
 The safety engine receives only the proposed action and **live state read by the broker from the simulator**. It receives no role, no approval, and no risk score, so none of them can change its answer.
 
@@ -177,7 +178,7 @@ A third-party MCP server (`cdu-vendor-tools`) is reviewed and registered with a 
 
 | Layer | Controls | Source |
 |---|---|---|
-| MCP security gateway | Signed identity (HMAC, TTL), explicit tool registry, description and schema pinning, trust labels and session taint, reserved first-party tool names | Identity reused; rest new |
+| MCP security gateway | Signed identity (HMAC, TTL) bound to the MCP connection, not to tool arguments; explicit tool registry; description and schema pinning against `config/tool-pins.lock.json`, re-checked on every listing and call; argument schema validation; trust labels and session taint; reserved first-party tool names | Identity reused; rest new |
 | Authorization | OPA/Rego allow plus READ_ONLY/SENSITIVE/CRITICAL classification, default deny, fail closed; taint escalation; quarantine and risk checked first | Reused (`evaluate_opa`) + new DC bundle |
 | Approvals | Single approval for SENSITIVE, four-eyes for CRITICAL; argument-bound, single-use, TTL, separation of duties | Reused |
 | Safety engine | Separate OPA instance, `dcsafety` bundle, live plant state, SI-1..SI-10, no override inputs | New |
@@ -294,7 +295,9 @@ Findings from the Phase 1 review that shape the integration:
 | D5 | Adapter hard-codes `data.aiagent.authz.decision` and uses the `opa` CLI | DC bundle uses that contract; gateway image bundles a pinned `opa` |
 | D6 | Upstream compose uses `opa:latest` with v1 Rego syntax | This repo pins `openpolicyagent/opa:1.21.1-static` |
 | D7 | Upstream tests need `opa` and `openai` locally; 22 of 74 fail without them (fail-closed behavior, not bugs). README claims 85 tests | Noted; our integration tests will run where `opa` is present |
-| D8 | Hard-coded reviewer allowlist (two copies); unauthenticated `clear_containment`; detections hard-code `create_issue_draft`; nothing wires detections to `add_risk` | Phase 3: DC reviewer roles (facilities/OT), audited quarantine release, DC detection rules wired to risk |
+| D8 | Hard-coded reviewer allowlist (two copies); unauthenticated `clear_containment`; detections hard-code `create_issue_draft`; nothing wires detections to `add_risk` | Phase 2 wires the minimum: a safety or plant-interlock denial adds 25 risk, an authorization denial 10, and a pin violation quarantines the MCP server. Phase 3: DC reviewer roles (facilities/OT), audited quarantine release, full DC detection rules |
+| D9 | On the development machine, `opa.exe` occasionally crashes with an access violation (about 1 in 40 runs). Git Bash crashes the same way, so this is host-level, not OPA or our code | A crashed evaluation is retried **once** (authorization: only on the adapter's "evaluation failed" reason; safety: only on crash exit codes). A second failure still denies. A guardrail test pins the reason string to the vendored adapter |
+| D10 | Approvals live in the gateway process (control plane in-memory state, D4), and there is no reviewer interface yet | Phase 2 tests approve through `ApprovalDesk`. An interactive MCP session can request approvals, but nobody can grant them until Phase 3 adds a reviewer channel |
 
 Approved architecture changes (2026-10-31):
 

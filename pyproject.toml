@@ -8,10 +8,10 @@ version = "0.1.0"
 description = "Security gateway for AI agents operating a SIMULATED data center. Simulation only."
 readme = "README.md"
 requires-python = ">=3.12"
-# Runtime dependencies stay empty in Phase 1. Industrial protocol and hardware
-# management libraries (Modbus, BACnet, OPC UA, DNP3, SNMP, IPMI, Redfish, ...)
-# are forbidden; tests/guardrails/test_simulation_only.py enforces this.
-dependencies = []
+# Industrial protocol and hardware-management libraries (Modbus, BACnet, OPC UA,
+# DNP3, SNMP, IPMI, Redfish, ...) are forbidden; tests/guardrails enforce this.
+# mcp stays on 1.x to match the reused control plane.
+dependencies = ["mcp>=1.29,<2", "jsonschema>=4.26,<5"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "pyyaml>=6,<7"]

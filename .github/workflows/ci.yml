@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   tests:
+    # Native run: guardrail, unit, Rego bundle, and end-to-end tests.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,20 +20,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
+      - run: python scripts/install_opa.py
       - run: make test
 
-  policies:
+  docker:
+    # Docker is validated in CI only.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check Rego bundles with pinned OPA
-        run: |
-          for bundle in authz safety; do
-            docker run --rm -v "$PWD/policies/$bundle:/p:ro" openpolicyagent/opa:1.21.1-static check /p
-          done
-
-  compose:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+        with:
+          submodules: true
       - run: docker compose config --quiet
+      - run: docker compose build

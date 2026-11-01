@@ -24,6 +24,8 @@ services:
       AGENT_IDENTITY_SIGNING_SECRET: ${DCGW_IDENTITY_SIGNING_SECRET:-}
       DCGW_SAFETY_URL: http://opa-safety:8181/v1/data/dcsafety/decision
       DCGW_SIMULATOR_URL: http://simulator:9000
+      DCGW_AGENT_TOKEN: ${DCGW_AGENT_TOKEN:-}
+    stdin_open: true
     tmpfs: [/tmp]
     ports:
       - "127.0.0.1:8000:8000"

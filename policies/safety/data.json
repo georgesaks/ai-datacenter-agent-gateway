@@ -1,0 +1,14 @@
+{
+  "safety_limits": {
+    "supply_setpoint_min_c": 18,
+    "supply_setpoint_max_c": 35,
+    "setpoint_max_step_c": 3,
+    "gpu_max_c": 83,
+    "loop_pressure_max_kpa": 350,
+    "base_pressure_kpa": 100,
+    "min_valve_opening": 0.05,
+    "min_running_pumps": 2,
+    "min_running_pumps_load_kw": 50,
+    "min_battery_soc_pct": 40
+  }
+}

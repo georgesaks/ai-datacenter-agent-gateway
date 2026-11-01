@@ -1,16 +1,22 @@
 # SIMULATION ONLY. No target may connect to real BMS, PLC, UPS, or cooling hardware.
 PYTHON ?= python
 
-.PHONY: help demo test benchmark demo-video
+.PHONY: help tools test pins demo benchmark demo-video
 
 help:
-	@echo "Targets: demo test benchmark demo-video"
+	@echo "Targets: tools test pins demo benchmark demo-video"
+
+tools:  ## Download the pinned opa CLI into .tools/ (checksum verified)
+	$(PYTHON) scripts/install_opa.py
+
+test:  ## Guardrail, unit, Rego, and end-to-end tests (native; needs `make tools` once)
+	$(PYTHON) -m pytest
+
+pins:  ## Check tool definitions against config/tool-pins.lock.json
+	PYTHONPATH=src $(PYTHON) -m dcgateway pins
 
 demo:  ## Phase 4: run attack scenarios against the simulator
 	@echo "demo: not implemented yet (Phase 4)"
-
-test:  ## Run the test suite (Phase 1: guardrail tests)
-	$(PYTHON) -m pytest
 
 benchmark:  ## Phase 4: decision latency and block-rate benchmarks
 	@echo "benchmark: not implemented yet (Phase 4)"

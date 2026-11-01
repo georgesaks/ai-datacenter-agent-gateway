@@ -43,3 +43,12 @@ def test_authorization_fails_closed_without_opa(tmp_path):
     )
     assert decision.allowed is False
     assert decision.action_classification == controlplane.UNKNOWN
+
+
+def test_retry_marker_matches_the_pinned_control_plane():
+    # The gateway retries authorization once only when the adapter reports a
+    # crashed evaluator; that relies on this exact reason string.
+    from dcgateway.gateway.core import OPA_EVALUATION_FAILED
+
+    source = (controlplane.CONTROL_PLANE_ROOT / "policy" / "opa_engine.py").read_text(encoding="utf-8")
+    assert f'"{OPA_EVALUATION_FAILED}"' in source

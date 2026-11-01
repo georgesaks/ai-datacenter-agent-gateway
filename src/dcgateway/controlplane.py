@@ -87,7 +87,10 @@ PolicyContext = _engine.PolicyContext
 PolicyDecision = _engine.PolicyDecision
 evaluate_opa = _opa.evaluate_opa
 
-# Human approvals (single and four-eyes)
+# Human approvals (single and four-eyes). AUTHORIZED_REVIEWERS is the control
+# plane's hard-coded allowlist (finding D8).
+AUTHORIZED_REVIEWERS = frozenset(_approval.AUTHORIZED_REVIEWERS)
+arguments_digest = _approval.arguments_digest
 create_approval_request = _approval.create_approval_request
 review_approval = _approval.review_approval
 consume_approval = _approval.consume_approval
@@ -105,3 +108,11 @@ AuditEvent = _audit.AuditEvent
 build_audit_event = _audit.build_audit_event
 Detection = _detection.Detection
 detect_repeated_denials = _detection.detect_repeated_denials
+
+
+def reset_state() -> None:
+    """Clear the control plane's in-memory approvals, risk, and quarantine (tests and demos only)."""
+    _approval.clear_approvals()
+    _dual.clear_dual_approvals()
+    _risk._SCORES.clear()
+    _containment._QUARANTINED.clear()

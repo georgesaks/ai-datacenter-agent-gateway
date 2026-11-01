@@ -10,5 +10,6 @@ dist/
 build/
 .env
 *.local
+.tools/
 demo/output/
 benchmarks/results/
