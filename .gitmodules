@@ -1,0 +1,3 @@
+[submodule "vendor/ai-agent-security-control-plane"]
+	path = vendor/ai-agent-security-control-plane
+	url = https://github.com/georgesaks/ai-agent-security-control-plane.git

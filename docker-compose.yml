@@ -1,0 +1,53 @@
+# SIMULATION ONLY. Nothing here may reach real BMS, PLC, UPS, or cooling hardware.
+#
+# Zones (see docs/threat-model.md, IEC 62443 mapping):
+#   edge    - agent-facing MCP endpoint, bound to localhost only
+#   safety  - broker <-> independent physical safety engine (internal)
+#   plant   - broker <-> simulated data center (internal, no egress)
+# Authorization (OPA/Rego) runs in-process in the gateway via the reused
+# control plane's `opa eval` adapter; its bundle is policies/authz.
+name: dc-agent-gateway
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  gateway:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/gateway.Dockerfile
+    environment:
+      # Empty means the control plane denies every call (fail closed).
+      AGENT_IDENTITY_SIGNING_SECRET: ${DCGW_IDENTITY_SIGNING_SECRET:-}
+      DCGW_SAFETY_URL: http://opa-safety:8181/v1/data/dcsafety/decision
+      DCGW_SIMULATOR_URL: http://simulator:9000
+    tmpfs: [/tmp]
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [edge, safety, plant]
+    depends_on: [opa-safety, simulator]
+
+  opa-safety:
+    <<: *hardening
+    image: openpolicyagent/opa:1.21.1-static
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--log-level=info", "/policies"]
+    volumes:
+      - ./policies/safety:/policies:ro
+    networks: [safety]
+
+  simulator:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/simulator.Dockerfile
+    networks: [plant]
+
+networks:
+  edge: {}
+  safety:
+    internal: true
+  plant:
+    internal: true
