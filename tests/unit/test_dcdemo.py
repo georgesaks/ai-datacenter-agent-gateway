@@ -68,3 +68,32 @@ def test_video_segments_start_just_before_each_attack():
     assert f"trim=start={10.0 - LEAD_S:.3f}:duration=30" in parts
     assert f"trim=start={50.5 - LEAD_S:.3f}:duration=30" in parts
     assert concat == "[0s0][0s1]concat=n=2:v=1:a=0[0c]"
+
+
+def test_video_results_card_only_states_benchmark_numbers():
+    from dcdemo.stack import REPO_ROOT
+    from dcdemo.video import RESULTS, results_html
+
+    table = (REPO_ROOT / "docs" / "benchmark-results.md").read_text(encoding="utf-8")
+    assert RESULTS["peak_without"] in table and RESULTS["peak_with"] in table
+    assert table.count("| with gateway | yes |") == RESULTS["runs"] // 3
+    assert RESULTS["runs"] * 2 == RESULTS["benchmark_runs"]
+    html = results_html(1920, 1080)
+    assert "SIMULATED" in html and "SCRIPTED COMPROMISED AGENT" in html and "$" not in html
+
+
+def test_dashboard_serves_the_page_with_a_query_string():
+    """The video recorder loads /?mode=video; a 404 there records a blank page."""
+    from urllib.request import urlopen
+
+    from dcdemo.dashboard import DashboardState, serve
+    from dcdemo.stack import free_port
+
+    port = free_port()
+    server = serve(DashboardState("token"), port)
+    try:
+        for path in ("/", "/?mode=video", "/api/snapshot?x=1"):
+            with urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
+                assert response.status == 200
+    finally:
+        server.shutdown()

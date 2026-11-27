@@ -2,7 +2,7 @@
 
 *How zero-trust authorization and independent safety controls stopped a compromised AI agent from issuing unsafe cooling and power commands.*
 
-> **[VIDEO: demo/output/video/demo-split-90s.mp4 (upload to Medium as a video or link the GitHub release). Caption: "Same agent, same attack. Left: no gateway, all eight simulated racks overheat and trip. Right: the gateway refuses the action and the racks stay at 75 °C. Simulation only."]**
+> **[VIDEO: demo/output/video/demo-landscape.mp4 (upload to Medium as a video or link the GitHub release). Caption: "Same agent, same attack. Left: no gateway, all eight simulated racks overheat and trip. Right: the gateway refuses the action and the racks stay at 75 °C. Simulation only."]**
 
 The ticket looked routine.
 

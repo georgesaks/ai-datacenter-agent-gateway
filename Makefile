@@ -24,5 +24,5 @@ demo:  ## Attacks with the live dashboard (http://127.0.0.1:8090/), then operato
 benchmark:  ## All attacks without and with the gateway; writes docs/benchmark-results.md
 	PYTHONPATH=src $(PYTHON) -m dcdemo benchmark
 
-demo-video:  ## Record the dashboard; 90 s split-screen MP4, 45 s vertical MP4, README GIF (needs .[video])
+demo-video:  ## Record the dashboard; 104 s landscape MP4, 59 s vertical MP4, README GIF (needs .[video])
 	PYTHONPATH=src $(PYTHON) -m dcdemo video

@@ -1,6 +1,6 @@
 # LinkedIn post
 
-*Attach: docs/media/demo.gif, or the 45-second vertical video (demo/output/video/demo-vertical-45s.mp4).*
+*Attach: docs/media/demo.gif, or the 59-second vertical video (demo/output/video/demo-vertical.mp4).*
 
 ---
 

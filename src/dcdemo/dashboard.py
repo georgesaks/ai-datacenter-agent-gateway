@@ -78,7 +78,7 @@ class DashboardState:
                 audit = self._review(stack, "/audit")
                 view["gateway"] = {
                     "decisions": [{k: r.get(k) for k in ("timestamp", "actor", "tool_name", "decision", "stage",
-                                                         "reason", "detection")} for r in audit[-14:]][::-1],
+                                                         "reason", "detection", "violations")} for r in audit[-14:]][::-1],
                     "risk": self._review(stack, "/risk"),
                     "quarantine": self._review(stack, "/quarantine"),
                     "freeze": self._review(stack, "/freeze"),
@@ -91,9 +91,10 @@ class DashboardState:
 def serve(state: DashboardState, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
-            if self.path in {"/", "/index.html"}:
+            path = self.path.split("?", 1)[0]  # ?mode=video is read by the page, not the server
+            if path in {"/", "/index.html"}:
                 body, kind = STATIC.read_bytes(), "text/html; charset=utf-8"
-            elif self.path == "/api/snapshot":
+            elif path == "/api/snapshot":
                 body, kind = json.dumps(state.snapshot()).encode("utf-8"), "application/json"
             else:
                 self.send_response(404)

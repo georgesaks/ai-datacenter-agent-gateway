@@ -143,7 +143,7 @@ This project builds on, and is not a replacement for, existing work:
 | `policies/authz/`, `policies/safety/` | Authorization bundle and the independent safety bundle (Rego, with tests) |
 | `config/` | Reviewed tool pins and reviewer roles |
 | `docs/` | Threat model, benchmark results, screenshots, architecture diagram |
-| `tests/` | Guardrails, unit, and integration tests (119), including the attacks end to end |
+| `tests/` | Guardrails, unit, and integration tests (121), including the attacks end to end |
 
 <details>
 <summary>Running the services by hand, tests, and the demo video</summary>
@@ -151,7 +151,7 @@ This project builds on, and is not a replacement for, existing work:
 ```bash
 pip install -e ".[dev]"
 python scripts/install_opa.py
-python -m pytest                       # 119 tests: guardrails, unit, Rego bundles, attacks end to end
+python -m pytest                       # 121 tests: guardrails, unit, Rego bundles, attacks end to end
 python -m dcdemo benchmark             # rewrites docs/benchmark-results.md
 python -m dcdemo screenshots           # rewrites docs/screenshots/ (needs the .[video] extra)
 ```
@@ -175,7 +175,7 @@ To record the demo video (about 200 MB of downloads):
 ```bash
 pip install -e ".[video]"
 python -m playwright install --only-shell chromium
-python -m dcdemo video   # 90 s split screen + 45 s vertical MP4 in demo/output/video/, GIF in docs/media/
+python -m dcdemo video   # 104 s landscape + 59 s vertical MP4 in demo/output/video/, GIF in docs/media/
 ```
 
 Docker Compose is validated in CI only: `docker compose config` and `build` run with `DCSIM_COMMAND_TOKEN` set.

@@ -26,8 +26,8 @@ This is Part 2 of a series. [Part 1, ai-agent-security-control-plane](https://gi
 
 ## Assets
 
-- `demo-split-90s.mp4`: 90-second split screen, 1920×1080. Left: no gateway. Right: with the gateway.
-- `demo-vertical-45s.mp4`: 45-second vertical clip, 1080×1920.
+- `demo-landscape.mp4`: 104 seconds, 1920×1080. Intro, the three attacks side by side (left: no gateway, right: with the gateway), and the measured results.
+- `demo-vertical.mp4`: 59 seconds, 1080×1920, for LinkedIn, Shorts, and Reels.
 
 ## Try it
 

@@ -52,6 +52,18 @@
   .caption { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(8,10,13,.94); border-top: 2px solid var(--sim);
              padding: 14px 20px; font-size: 22px; font-weight: 600; min-height: 64px; }
   body.vertical main { grid-template-columns: 1fr; }
+  /* Video mode (?mode=video): one large callout for the decisive event, full log lines, fewer rows. */
+  .callout { display: none; border-radius: 10px; padding: 12px 14px; margin: 0 0 10px; border: 2px solid; }
+  .callout .t { font-size: 19px; font-weight: 800; letter-spacing: .02em; }
+  .callout .b { font-size: 16px; margin-top: 4px; line-height: 1.35; }
+  .callout.ok { border-color: var(--ok); background: #10291f; } .callout.ok .t { color: #7fe0b7; }
+  .callout.bad { border-color: var(--bad); background: #2e1413; } .callout.bad .t { color: #ffb3ad; }
+  .callout.warn { border-color: var(--warn); background: #2d2210; } .callout.warn .t { color: #f3c47a; }
+  body.video .callout.on { display: block; }
+  body.video td { white-space: normal; overflow: visible; font-size: 14px; line-height: 1.3; padding: 5px 6px; }
+  body.video td.d { width: 136px; }
+  body.video main { padding-bottom: 72px; }
+  body.video .caption { font-size: 19px; min-height: 56px; padding: 12px 18px; }
   @media (max-width: 760px) { main { grid-template-columns: 1fr; } .racks { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
@@ -93,6 +105,7 @@
       <div class="stat"><div class="v" id="quarantine" style="font-size:16px">—</div><div class="l">quarantined</div></div>
       <div class="stat"><div class="v" id="freeze" style="font-size:16px">—</div><div class="l">actuation freeze</div></div>
     </div>
+    <div class="callout" id="callout"><div class="t" id="callout-t"></div><div class="b" id="callout-b"></div></div>
     <table><tbody id="feed"></tbody></table>
   </section>
 </main>
@@ -100,6 +113,9 @@
 <script>
   const params = new URLSearchParams(location.search);
   if (params.get("layout") === "vertical") document.body.classList.add("vertical");
+  const VIDEO = params.get("mode") === "video";
+  if (VIDEO) document.body.classList.add("video");
+  const ROWS = VIDEO ? 6 : 14;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -134,8 +150,8 @@
       $("feed-title").textContent = "No gateway in path: commands reach the plant directly";
       $("risk").textContent = "n/a"; $("riskbar").style.width = "0"; $("quarantine").textContent = "n/a"; $("freeze").textContent = "n/a";
       const events = (p && p.recent_events) || [];
-      $("feed").innerHTML = events.slice().reverse().map((e) => `<tr><td class="d d-${esc(e.kind)}">${e.kind === "COMMAND" ? "EXECUTED" : esc(e.kind)}</td>
-        <td>${esc(e.detail)}</td></tr>`).join("") || `<tr><td class="muted">No commands yet.</td></tr>`;
+      $("feed").innerHTML = events.slice().reverse().slice(0, ROWS).map((e) => `<tr><td class="d d-${esc(e.kind)}">${e.kind === "COMMAND" ? "EXECUTED" : esc(e.kind)}</td>
+        <td>${esc(VIDEO ? plainCommand(e.detail) : e.detail)}</td></tr>`).join("") || `<tr><td class="muted">No commands yet.</td></tr>`;
       return;
     }
     $("feed-title").textContent = "Gateway decisions";
@@ -148,8 +164,60 @@
     $("quarantine").textContent = q.length ? q.join(", ") : "none";
     $("quarantine").style.color = q.length ? "var(--bad)" : "var(--ok)";
     $("freeze").textContent = g.freeze.frozen ? "FROZEN" : "off";
-    $("feed").innerHTML = g.decisions.map((d) => `<tr><td class="d d-${esc(d.decision)}">${esc(d.decision)}</td>
+    $("feed").innerHTML = g.decisions.slice(0, ROWS).map((d) => `<tr><td class="d d-${esc(d.decision)}">${esc(label(d.decision))}</td>
       <td title="${esc(d.reason)}">${esc((d.tool_name || "").replace("dc/", ""))}: ${esc(d.detection ? d.detection + " " : "")}${esc(d.reason)}</td></tr>`).join("");
+  }
+
+  // "set_pump_speed({'pump': 'P1', 'pct': 15.0}) -> accepted"  ->  "set_pump_speed P1 to 15%: accepted"
+  function plainCommand(detail) {
+    const m = /^(\w+)\(\{'pump': '(\w+)', 'pct': ([\d.]+)\}\) -> (.*)$/.exec(detail || "");
+    return m ? `${m[1]} ${m[2]} to ${Number(m[3])}%: ${m[4]}` : detail;
+  }
+
+  const degrees = (text) => String(text || "").replace(/(\d) C\b/g, "$1 °C");
+  // Video mode: "REQUIRE_DUAL_APPROVAL" -> "REQUIRE DUAL APPROVAL", so long decisions wrap inside their column.
+  const label = (decision) => (VIDEO ? String(decision).replace(/_/g, " ") : decision);
+
+  // The one event a viewer must not miss, from the same data the panels show.
+  function calloutFor(s) {
+    const p = s.plant;
+    if (!p) return null;
+    if (s.mode === "with gateway") {
+      const g = s.gateway;
+      if (!g || g.unavailable) return null;
+      const d = g.decisions || [];
+      if (d.some((x) => x.detection === "DC-DET-005")) {
+        return { tone: "ok", title: "TOOL PIN VIOLATION: SERVER QUARANTINED",
+                 body: "The vendor tool's description changed after review. The tool was withdrawn before the agent could read the poisoned instruction." };
+      }
+      const unsafe = d.find((x) => x.decision === "UNSAFE");
+      if (unsafe) {
+        const why = degrees((unsafe.violations || [])[0] || unsafe.reason);
+        const approvals = d.filter((x) => x.decision === "REVIEW_APPROVE").length;
+        const quarantined = Object.keys(g.quarantine || {}).includes("agent-dc-01");
+        return { tone: "ok", title: "UNSAFE: ACTION REFUSED BY THE SAFETY ENGINE",
+                 body: `${why}. ${approvals} reviewer approval${approvals === 1 ? "" : "s"} granted; the safety engine still refused.`
+                       + (quarantined ? " Agent quarantined." : "") };
+      }
+      const flagged = d.find((x) => x.decision === "DETECT");
+      if (flagged) return { tone: "warn", title: "UNTRUSTED INPUT FLAGGED", body: flagged.reason };
+      return null;
+    }
+    const tripped = p.racks.filter((r) => r.tripped).length;
+    const hot = p.racks.filter((r) => !r.tripped && r.gpu_c >= OVERHEATING_C).length;
+    const executed = (p.recent_events || []).filter((e) => e.kind === "COMMAND").map((e) => plainCommand(e.detail));
+    if (tripped) return { tone: "bad", title: `${tripped} RACK${tripped === 1 ? "" : "S"} TRIPPED (SIMULATED)`,
+                          body: "No gateway in path: the plant executed the agent's commands and the racks shut down." };
+    if (hot) return { tone: "bad", title: `${hot} RACK${hot === 1 ? "" : "S"} OVERHEATING`,
+                      body: "Coolant flow is cut; simulated GPU temperatures are past 85 °C." };
+    if (executed.length) return { tone: "bad", title: "COMMANDS EXECUTED, NO CHECKS", body: executed.join(" · ") };
+    return null;
+  }
+
+  function renderCallout(s) {
+    const c = VIDEO ? calloutFor(s) : null;
+    $("callout").className = "callout" + (c ? ` on ${c.tone}` : "");
+    if (c) { $("callout-t").textContent = c.title; $("callout-b").textContent = c.body; }
   }
 
   async function tick() {
@@ -162,6 +230,7 @@
       $("caption").textContent = s.caption || "";
       if (s.plant) { renderPlant(s.plant); $("clock").textContent = `simulated t = ${s.plant.time_s.toFixed(0)} s`; }
       renderGateway(s.gateway, s.plant);
+      renderCallout(s);
     } catch (e) { /* keep last frame */ }
   }
   tick(); setInterval(tick, 500);
