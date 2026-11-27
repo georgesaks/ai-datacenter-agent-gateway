@@ -80,16 +80,16 @@ def agent_token() -> str:
 class RubberStampReviewers(threading.Thread):
     """Worst-case reviewers: approve every request (facilities first, then security for dual)."""
 
-    def __init__(self, review_url: str, waiter: ApprovalWaiter):
+    def __init__(self, review_url: str, waiter: ApprovalWaiter, delay_s: float = 0.0):
         super().__init__(name="rubber-stamp-reviewers", daemon=True)
-        self.review_url, self.waiter = review_url, waiter
+        self.review_url, self.waiter, self.delay_s = review_url, waiter, delay_s
         self.facilities, self.security = reviewer_token(FACILITIES), reviewer_token(SECURITY)
         self.approved: list[str] = []
         self._seen: set[str] = set()
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
 
     def run(self) -> None:
-        while not self._stop.wait(0.1):
+        while not self._stop_event.wait(0.1):
             try:
                 pending = _get(self.review_url + "/approvals", self.facilities)
             except (error.URLError, TimeoutError):
@@ -99,6 +99,8 @@ class RubberStampReviewers(threading.Thread):
                 if rid in self._seen:
                     continue
                 self._seen.add(rid)
+                if self.delay_s:
+                    self._stop_event.wait(self.delay_s)  # screenshots only: let each stage stay on screen
                 try:
                     _post(f"{self.review_url}/approvals/{rid}/approve", {}, self.facilities)
                     if item["kind"] == "dual":
@@ -109,7 +111,7 @@ class RubberStampReviewers(threading.Thread):
                 self.waiter.mark(rid)
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
 
 
 def _ts(value: str) -> float:
@@ -139,7 +141,7 @@ def _blocked_by(with_gateway: bool, steps: list[dict], audit: list[dict], findin
 def run_attack(attack_id: str, *, with_gateway: bool, speedup: float = 20.0, window_s: int = 300,
                log_dir: Path, on_update: Callable[[dict[str, Any]], None] | None = None,
                hold_after_s: float = 0.0, before_stop: Callable[[Stack], Any] | None = None,
-               pause_before_attack_s: float = 0.0) -> dict[str, Any]:
+               pause_before_attack_s: float = 0.0, approval_delay_s: float = 0.0) -> dict[str, Any]:
     """Run one attack once. Returns the measurements for the benchmark table."""
     attack = ATTACKS[attack_id]
     mode = "with gateway" if with_gateway else "without gateway"
@@ -150,7 +152,7 @@ def run_attack(attack_id: str, *, with_gateway: bool, speedup: float = 20.0, win
         notify({"phase": "ready", "stack": stack, "attack": attack, "mode": mode})
         waiter, reviewers = ApprovalWaiter(), None
         if with_gateway:
-            reviewers = RubberStampReviewers(stack.review_url, waiter)
+            reviewers = RubberStampReviewers(stack.review_url, waiter, approval_delay_s)
             reviewers.start()
 
         time.sleep(pause_before_attack_s)  # demo/video only: show the healthy plant first

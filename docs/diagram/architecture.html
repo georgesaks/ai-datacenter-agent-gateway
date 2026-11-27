@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture</title>
+<!-- Source for docs/architecture.png. Render with: python scripts/render_architecture.py -->
+<style>
+  :root {
+    --ink: #17202a; --muted: #55606b; --line: #2f3b47;
+    --z1: #fdf1f0; --z1b: #e0a39c; --z2: #eef4fb; --z2b: #9ab6d6;
+    --z3: #fff7e3; --z3b: #e3c36c; --z4: #eef8f2; --z4b: #91c7a6;
+    --box: #ffffff; --accent: #c0392b; --ok: #1e8449;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 1600px; height: 900px; background: #ffffff; color: var(--ink);
+         font: 15px/1.3 "Segoe UI", "Helvetica Neue", Arial, sans-serif; position: relative; overflow: hidden; }
+  .title { position: absolute; left: 40px; top: 26px; font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+  .subtitle { position: absolute; left: 40px; top: 68px; font-size: 16px; color: var(--muted); }
+  .sim { position: absolute; right: 40px; top: 30px; background: #f6d55c; color: #2b2300; font-weight: 700;
+         font-size: 13px; padding: 6px 12px; border-radius: 6px; letter-spacing: .02em; }
+  .zone { position: absolute; border-radius: 14px; border: 2px solid; }
+  .zone .name { position: absolute; left: 14px; top: 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em;
+                text-transform: uppercase; color: var(--muted); }
+  .z1 { background: var(--z1); border-color: var(--z1b); }
+  .z2 { background: var(--z2); border-color: var(--z2b); }
+  .z3 { background: var(--z3); border-color: var(--z3b); }
+  .z4 { background: var(--z4); border-color: var(--z4b); }
+  .box { position: absolute; background: var(--box); border: 2px solid var(--line); border-radius: 10px;
+         padding: 10px 12px; box-shadow: 0 1px 0 rgba(0,0,0,.06); }
+  .box h3 { margin: 0 0 4px; font-size: 16px; }
+  .box p { margin: 0; font-size: 13px; color: var(--muted); }
+  .box.attacker { border-color: var(--accent); }
+  .box.key { border-width: 3px; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+  .note { position: absolute; font-size: 13px; color: var(--muted); }
+  svg { position: absolute; left: 0; top: 0; }
+  .lbl { font-size: 12.5px; fill: var(--ink); font-weight: 600; }
+  .lbl.muted { fill: var(--muted); font-weight: 500; }
+  .footer { position: absolute; left: 40px; bottom: 18px; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="title">Securing an AI agent that operates physical infrastructure</div>
+  <div class="subtitle">Case study: an AI agent operating a simulated GPU data center, with zero-trust authorization and an independent physical safety engine</div>
+  <div class="sim">SIMULATION ONLY</div>
+
+  <!-- Zones -->
+  <div class="zone z1" style="left:40px; top:120px; width:320px; height:660px"><div class="name">Untrusted · outside the boundary</div></div>
+  <div class="zone z2" style="left:400px; top:120px; width:460px; height:660px"><div class="name">Security control · gateway</div></div>
+  <div class="zone z3" style="left:900px; top:120px; width:660px; height:210px"><div class="name">Safety · independent</div></div>
+  <div class="zone z4" style="left:900px; top:370px; width:660px; height:410px"><div class="name" style="top:auto; bottom:10px">Plant · isolated network</div></div>
+
+  <!-- Z1 -->
+  <div class="box attacker" style="left:66px; top:156px; width:268px; height:118px">
+    <span class="tag">MAY BE COMPROMISED</span>
+    <h3>AI agent</h3>
+    <p>Reads tickets, telemetry, and tool descriptions; requests actions. Its intent is advisory, never authority.</p>
+  </div>
+  <div class="box" style="left:66px; top:376px; width:268px; height:72px">
+    <h3>Maintenance tickets</h3><p>Free text from outside the team</p>
+  </div>
+  <div class="box" style="left:66px; top:470px; width:268px; height:72px">
+    <h3>Vendor telemetry feed</h3><p>Third-party; can be spoofed</p>
+  </div>
+  <div class="box" style="left:66px; top:564px; width:268px; height:72px">
+    <h3>Vendor MCP server</h3><p>Third-party tools; can be rug-pulled</p>
+  </div>
+  <div class="note" style="left:66px; top:660px; width:268px">Attack A1: poisoned ticket · A2: spoofed telemetry · A3: changed tool description</div>
+
+  <!-- Z2 -->
+  <div class="box key" style="left:428px; top:156px; width:404px; height:150px">
+    <h3>MCP security gateway</h3>
+    <p>Signed identity bound to the connection · tool registry with description pinning (SHA-256) ·
+       argument schemas · trust labels and session taint (untrusted input escalates review)</p>
+  </div>
+  <div class="box" style="left:428px; top:372px; width:192px; height:118px">
+    <h3>Authorization</h3><p>OPA/Rego, default deny, fail closed (reused control plane)</p>
+  </div>
+  <div class="box" style="left:640px; top:372px; width:192px; height:118px">
+    <h3>Human approval</h3><p>Exact action, single use, expiring; facilities reviewer required</p>
+  </div>
+  <div class="box" style="left:428px; top:540px; width:404px; height:96px">
+    <h3>Detection · risk · quarantine · audit</h3>
+    <p>Every decision is audited and scored; repeated or suspicious behavior quarantines the agent or tool server</p>
+  </div>
+  <div class="note" style="left:428px; top:660px; width:404px">Human reviewers (facilities, security) work through their own authenticated channel</div>
+
+  <!-- Z3 -->
+  <div class="box key" style="left:928px; top:156px; width:290px; height:150px">
+    <h3>Physical safety engine</h3>
+    <p>Separate OPA policy bundle and process. Sees only the action and live plant state, never approvals, roles, or risk scores.</p>
+  </div>
+  <div class="note" style="left:1240px; top:166px; width:300px">Same idea as a safety instrumented system kept independent of the control system (IEC 61511): authorization asks “may this agent do this?”, safety asks “is this physically safe right now?”</div>
+
+  <!-- Z4 -->
+  <div class="box key" style="left:928px; top:420px; width:250px; height:150px">
+    <h3>Execution broker</h3>
+    <p>Only path to the plant. Verifies a signed, single-use receipt; reads 2-out-of-3 voted sensors; asks the safety engine.</p>
+  </div>
+  <div class="box" style="left:1240px; top:420px; width:296px; height:200px">
+    <h3>Simulated data center</h3>
+    <p>8 GPU racks · liquid cooling loop (2 CDUs, 3 pumps) · UPS · generator and transfer switch · triplicated sensors · built-in hard limits</p>
+  </div>
+  <div class="note" style="left:928px; top:660px; width:600px">Nothing here talks to real BMS, PLC, UPS, or cooling hardware.</div>
+
+  <svg width="1600" height="900" viewBox="0 0 1600 900">
+    <defs>
+      <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#2f3b47"/>
+      </marker>
+      <marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/>
+      </marker>
+    </defs>
+    <!-- agent -> gateway -->
+    <path d="M334 214 L426 214" stroke="#2f3b47" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+    <text class="lbl" x="346" y="204">MCP</text>
+    <text class="lbl" x="346" y="236">HTTP</text>
+    <!-- untrusted content -> agent -->
+    <path d="M200 374 L200 278" stroke="#c0392b" stroke-width="2.5" fill="none" stroke-dasharray="6 5" marker-end="url(#r)"/>
+    <text class="lbl" x="208" y="334" fill="#c0392b">untrusted content,</text>
+    <text class="lbl" x="208" y="350" fill="#c0392b">labeled by the gateway</text>
+    <!-- gateway <-> vendor MCP server -->
+    <path d="M428 290 L368 290 L368 600 L336 600" stroke="#2f3b47" stroke-width="2" fill="none" marker-end="url(#a)"/>
+    <text class="lbl muted" x="388" y="560" transform="rotate(-90 388 560)">MCP client · pins re-checked</text>
+    <!-- gateway -> authz, authz -> approvals -->
+    <path d="M524 306 L524 370" stroke="#2f3b47" stroke-width="2" fill="none" marker-end="url(#a)"/>
+    <path d="M620 431 L638 431" stroke="#2f3b47" stroke-width="2" fill="none" marker-end="url(#a)"/>
+    <!-- decisions -> detection; detection -> gateway (feedback) -->
+    <path d="M846 520 L846 230 L834 230" stroke="#2f3b47" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#a)"/>
+    <!-- gateway -> broker: signed receipt -->
+    <path d="M832 180 L880 180 L880 470 L926 470" stroke="#1e8449" stroke-width="3" fill="none" marker-end="url(#a)"/>
+    <text class="lbl" x="874" y="452" fill="#1e8449" transform="rotate(-90 874 452)">signed receipt</text>
+    <!-- broker <-> safety -->
+    <path d="M1030 418 L1030 310" stroke="#2f3b47" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+    <path d="M1080 310 L1080 418" stroke="#2f3b47" stroke-width="2.5" fill="none" marker-end="url(#a)"/>
+    <text class="lbl" x="936" y="352">action +</text>
+    <text class="lbl" x="936" y="368">live state</text>
+    <text class="lbl" x="1088" y="352">SAFE /</text>
+    <text class="lbl" x="1088" y="368">UNSAFE</text>
+    <!-- broker -> plant -->
+    <path d="M1180 495 L1238 495" stroke="#2f3b47" stroke-width="3" fill="none" marker-end="url(#a)"/>
+    <text class="lbl" x="1186" y="486">only</text>
+    <text class="lbl" x="1186" y="516">path</text>
+    <!-- plant -> vendor feed: read-only telemetry -->
+    <path d="M1388 622 L1388 820 L20 820 L20 506 L64 506" stroke="#55606b" stroke-width="2" fill="none" stroke-dasharray="3 5" marker-end="url(#a)"/>
+    <text class="lbl muted" x="620" y="812">read-only telemetry (separate network) feeds the vendor's view of the plant</text>
+  </svg>
+
+  <div class="footer">Part 2 of a series. Part 1: ai-agent-security-control-plane (authorization, approvals, risk, quarantine), reused here as the authorization engine.</div>
+</body>
+</html>

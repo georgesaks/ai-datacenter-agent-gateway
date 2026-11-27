@@ -4,6 +4,7 @@
   python -m dcdemo benchmark [--reps 3]    all attacks x {without, with gateway}; writes docs/benchmark-results.md
   python -m dcdemo demo                    attacks with the live dashboard, then the operator recovery flow
   python -m dcdemo video                   record the dashboard and render the MP4s and README GIF
+  python -m dcdemo screenshots             capture the dashboard at key moments into docs/screenshots/
 """
 
 from __future__ import annotations
@@ -46,6 +47,8 @@ def main() -> int:
     video.add_argument("--attacks", nargs="*", default=["A1", "A2", "A3"])
     video.add_argument("--keep", action="store_true", help="keep the raw recordings")
 
+    sub.add_parser("screenshots")
+
     args = parser.parse_args()
     log_dir = REPO_ROOT / "demo" / "output" / "logs"
 
@@ -68,6 +71,13 @@ def main() -> int:
             for problem in problems:
                 print(f"CHECK FAILED: {problem}", file=sys.stderr)
             return 1 if problems else 0
+        return 0
+
+    if args.command == "screenshots":
+        from dcdemo.screenshots import capture
+
+        for path in capture(log_dir).values():
+            print(path)
         return 0
 
     if args.command == "video":
