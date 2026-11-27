@@ -32,6 +32,6 @@ I work on securing AI agents that operate critical and physical systems. If you'
 **First comment:**
 
 Code, benchmark, and threat model: https://github.com/georgesaks/ai-datacenter-agent-gateway
-Full write-up: https://medium.com/@georgesaks03
+Full write-up: https://medium.com/p/579ee13e25fd
 Part 1, the control plane: https://github.com/georgesaks/ai-agent-security-control-plane
 Everything is simulated. No real BMS, PLC, UPS, or cooling hardware was involved.

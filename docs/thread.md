@@ -49,6 +49,6 @@ The data center is the case study. The pattern (zero-trust authorization, an ind
 Everything is simulated, open source, and runs on a laptop with one command. No API keys.
 
 Code + benchmark: github.com/georgesaks/ai-datacenter-agent-gateway
-Write-up: https://medium.com/@georgesaks03
+Write-up: https://medium.com/p/579ee13e25fd
 
 Part 2 of a series. Part 1: github.com/georgesaks/ai-agent-security-control-plane
