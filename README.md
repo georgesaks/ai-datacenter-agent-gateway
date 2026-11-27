@@ -5,7 +5,7 @@
 
 A security gateway that lets an AI agent operate a simulated GPU data center without being able to cause physical harm, even if the agent, its inputs, or its tools are compromised.
 
-**Status:** Phase 2. The simulator, both policy bundles, the MCP gateway pipeline, the in-process execution broker, and the MCP tools work end to end. The three attack paths in the threat model are tested against them.
+**Status:** Phase 3. The execution broker is a separate service that acts only on signed receipts, reviewers approve through their own channel with role rules, detections drive risk scoring and quarantine automatically, and the gateway speaks MCP over HTTP or stdio. The three attack paths in the threat model are tested end to end.
 
 ## Architecture
 
@@ -13,14 +13,15 @@ A security gateway that lets an AI agent operate a simulated GPU data center wit
 flowchart LR
     A[AI agent] --> G[MCP security gateway<br/>identity · tool registry ·<br/>description pinning · trust labels]
     G --> Z[OPA/Rego authorization<br/>reused control plane]
-    Z --> B[Execution broker<br/>runs only if both pass]
+    Z -- signed receipt --> B[Execution broker<br/>separate service<br/>runs only if both pass]
+    R[Reviewers<br/>facilities · security] -. approvals .-> Z
     B <-- live plant state --> S[Independent physical<br/>safety engine<br/>separate bundle, no override]
     B --> P[(Simulated data center<br/>8 GPU racks · liquid cooling ·<br/>UPS · generator<br/>+ hard interlocks)]
     P -. telemetry .-> T[Detection · risk scoring ·<br/>quarantine · audit]
     T -.-> G
 ```
 
-The broker asks the safety engine about each action using plant state it reads from the simulator at execution time (redundant sensors, 2-out-of-3 voted), never values the agent supplied. The simulator also enforces its own hard interlocks, as a last line of defense if both engines are wrong. In Phase 3 the broker becomes a separate service that executes only with signed receipts from both engines.
+The gateway has no network route to the plant or the safety engine. After authorization and approval it signs a receipt (Ed25519) bound to the exact action, single-use and valid for 30 seconds. The broker holds only the verify key, so it can check receipts but never mint them. It then asks the safety engine itself, using plant state it reads from the simulator at execution time (redundant sensors, 2-out-of-3 voted), never values the agent supplied. The simulator also enforces its own hard interlocks, as a last line of defense if both engines are wrong.
 
 Authorization, approvals, risk scoring, quarantine, and audit come from [ai-agent-security-control-plane](https://github.com/georgesaks/ai-agent-security-control-plane). It is **imported** as a pinned git submodule (`vendor/`), not copied. `src/dcgateway/controlplane.py` is the only module that touches it.
 
@@ -28,9 +29,11 @@ Authorization, approvals, risk scoring, quarantine, and audit come from [ai-agen
 
 | Path | Purpose |
 |---|---|
-| `src/dcgateway/` | gateway, authz adapter, safety client, broker, telemetry |
+| `src/dcgateway/` | MCP gateway (stdio and HTTP), authorization adapter, approvals and reviewer API, detections, receipt signing |
+| `src/dcbroker/` | execution broker service: receipt verification, sensor voting, safety client; never imports `dcgateway` |
 | `src/dcsim/` | simulated data center: physics, consequences, hard interlocks, triplicated sensors |
 | `config/tool-pins.lock.json` | reviewed tool fingerprints (rug-pull defense) |
+| `config/reviewers.json` | reviewer identities and roles (facilities, security) |
 | `scripts/install_opa.py` | native, checksum-verified OPA install |
 | `policies/authz/` | data-center authorization bundle (`aiagent.authz`) |
 | `policies/safety/` | independent physical safety bundle (`dcsafety`) |
@@ -49,17 +52,31 @@ python -m pytest                # guardrails, unit, Rego bundles, end-to-end att
 
 `make tools` and `make test` do the same where `make` is available. Docker is validated in CI only (`docker compose config` and `build`).
 
-Run the pieces:
+Run it as three separate processes, the same topology as Compose:
 
 ```bash
-python -m dcsim                                   # simulated plant, HTTP on 127.0.0.1:9000
-export AGENT_IDENTITY_SIGNING_SECRET=change-me
-export DCGW_AGENT_TOKEN=$(python -m dcgateway token operator agent-dc-01)
-python -m dcgateway serve                         # MCP stdio server (in-process plant by default)
-python -m dcgateway pins                          # check tool definitions against the reviewed pins
+export AGENT_IDENTITY_SIGNING_SECRET=change-me DCGW_REVIEWER_SIGNING_SECRET=change-me-too
+python -m dcgateway keys                          # .keys/receipt-signing.pem (gateway), receipt-verify.pem (broker)
+python -m dcsim                                   # simulated plant on 127.0.0.1:9000
+python -m dcbroker                                # broker on 127.0.0.1:9100 (verify key, local opa for safety)
+DCGW_BROKER_URL=http://127.0.0.1:9100 DCGW_RECEIPT_KEY=.keys/receipt-signing.pem   python -m dcgateway serve --http                # MCP at http://127.0.0.1:8000/mcp/, reviewer API on :8001
 ```
 
-Set `DCGW_SIMULATOR_URL=http://127.0.0.1:9000` to make the gateway use the HTTP simulator instead of an in-process one.
+Agents connect with `Authorization: Bearer $(python -m dcgateway token operator agent-dc-01)`. Without `DCGW_BROKER_URL`, `serve` runs the broker and plant in-process, which is handy for quick experiments. `serve` without `--http` speaks MCP over stdio and takes the agent token from `DCGW_AGENT_TOKEN`.
+
+Review requests from a second terminal:
+
+```bash
+export DCGW_REVIEWER_TOKEN=$(python -m dcgateway reviewer-token facilities-reviewer-ana)
+python -m dcgateway review list
+python -m dcgateway review show apr_...            # includes a live safety pre-check
+python -m dcgateway review approve apr_...
+python -m dcgateway review findings
+```
+
+Physical actions need a facilities reviewer: a single approval must come from one, and a dual approval must include at least one. Releasing a quarantined agent needs a security reviewer and a reason. Releasing an actuation freeze, which happens when a plant hard limit fires, needs a facilities reviewer.
+
+`python -m dcgateway pins` checks tool definitions against the reviewed pins.
 
 ## MCP tools
 

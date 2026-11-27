@@ -11,7 +11,7 @@ requires-python = ">=3.12"
 # Industrial protocol and hardware-management libraries (Modbus, BACnet, OPC UA,
 # DNP3, SNMP, IPMI, Redfish, ...) are forbidden; tests/guardrails enforce this.
 # mcp stays on 1.x to match the reused control plane.
-dependencies = ["mcp>=1.29,<2", "jsonschema>=4.26,<5"]
+dependencies = ["mcp>=1.29,<2", "jsonschema>=4.26,<5", "cryptography>=44,<51"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "pyyaml>=6,<7"]

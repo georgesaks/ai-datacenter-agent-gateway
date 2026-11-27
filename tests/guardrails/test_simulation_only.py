@@ -126,3 +126,33 @@ def test_readme_carries_simulation_disclaimer():
     assert "SIMULATION ONLY" in readme
     for system in ("BMS", "PLC", "UPS", "cooling"):
         assert system in readme
+
+
+def test_only_the_broker_reaches_the_plant_and_the_safety_engine(compose):
+    services = compose["services"]
+    for name, service in services.items():
+        networks = set(service.get("networks", []))
+        if "plant" in networks:
+            assert name in {"broker", "simulator"}, f"{name} must not reach the plant network"
+        if "safety" in networks:
+            assert name in {"broker", "opa-safety"}, f"{name} must not reach the safety network"
+    assert set(services["gateway"]["networks"]) == {"edge", "control"}
+    assert compose["networks"]["control"].get("internal") is True
+
+
+def test_broker_holds_only_the_receipt_verify_key(compose):
+    broker = " ".join(compose["services"]["broker"].get("volumes", []))
+    gateway = " ".join(compose["services"]["gateway"].get("volumes", []))
+    assert "receipt-verify.pem" in broker and "receipt-signing.pem" not in broker
+    assert "receipt-signing.pem" in gateway and "receipt-verify.pem" not in gateway
+
+
+def test_broker_package_never_imports_the_gateway():
+    offending = []
+    for path in (ROOT / "src" / "dcbroker").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module] if isinstance(node, ast.ImportFrom) and node.module else [])
+            offending += [f"{path.name}: {n}" for n in names if n.split(".")[0] == "dcgateway"]
+    assert offending == []

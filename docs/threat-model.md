@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Updated for Phase 2 (simulator, policies, gateway, broker implemented). Revisit at the end of every phase. |
+| Status | Updated for Phase 3 (separate broker with signed receipts, reviewer channel, detections, MCP over HTTP). Revisit at the end of every phase. |
 | Scope | AI agent operating a **simulated** GPU data center through an MCP security gateway |
 | Hard rule | Simulation only. No connection to real BMS, PLC, UPS, generator, or cooling hardware, or their management protocols. |
 | Frameworks | MITRE ATLAS (atlas-data `ATLAS.yaml`, 2026-10), MITRE ATT&CK for ICS v20, OWASP Top 10 for LLM Applications 2025, OWASP MCP Top 10 2025 (beta), IEC 62443-3-2 / 3-3 / 4-1 / 2-4 |
@@ -52,9 +52,10 @@ flowchart TB
 |---|---|---|
 | TB1 | Agent → gateway | Signed identity verified; tool exists in the registry; tool description hash matches its pin; every input carries a trust label |
 | TB2 | Gateway → authorization | OPA decides allow and classification; fails closed; quarantine and risk are checked first |
-| TB3 | Authorization → broker | Approval is bound to the exact action (SHA-256 of arguments), single-use, and time-limited |
+| TB3 | Authorization → broker | Approval is bound to the exact action (SHA-256 of arguments), single-use, and time-limited. The gateway then signs an Ed25519 receipt for that action (single-use nonce, 30-second lifetime); the broker holds only the verify key and refuses anything without a valid receipt |
 | TB4 | Broker → safety | Evaluated **at execution time** against the simulator's own sensor state, not anything the agent supplied |
-| TB5 | Broker → simulator | Broker is the only component with a route to the plant network; third-party MCP tools have none |
+| TB5 | Broker → simulator | Broker is the only component with a route to the plant and safety networks; the gateway and third-party MCP tools have none (enforced by guardrail tests on the Compose topology) |
+| TB7 | Reviewer → gateway | Separate reviewer API and signing secret; reviewer roles from `config/reviewers.json`; physical actions need a facilities reviewer; agents cannot review, reviewers cannot act as agents |
 | TB6 | Simulator → telemetry | Plant-originated telemetry is labeled TRUSTED; vendor/agent-relayed telemetry is not |
 
 ## 3. Assets
@@ -180,11 +181,24 @@ A third-party MCP server (`cdu-vendor-tools`) is reviewed and registered with a 
 |---|---|---|
 | MCP security gateway | Signed identity (HMAC, TTL) bound to the MCP connection, not to tool arguments; explicit tool registry; description and schema pinning against `config/tool-pins.lock.json`, re-checked on every listing and call; argument schema validation; trust labels and session taint; reserved first-party tool names | Identity reused; rest new |
 | Authorization | OPA/Rego allow plus READ_ONLY/SENSITIVE/CRITICAL classification, default deny, fail closed; taint escalation; quarantine and risk checked first | Reused (`evaluate_opa`) + new DC bundle |
-| Approvals | Single approval for SENSITIVE, four-eyes for CRITICAL; argument-bound, single-use, TTL, separation of duties | Reused |
+| Approvals | Single approval for SENSITIVE, four-eyes for CRITICAL; argument-bound, single-use, TTL, separation of duties. Data-center layer: facilities-reviewer rule, provenance and argument-echo warnings, live safety pre-check shown to reviewers | Reused + new |
 | Safety engine | Separate OPA instance, `dcsafety` bundle, live plant state, SI-1..SI-10, no override inputs | New |
-| Execution broker | Executes only with authz ALLOW **and** safety SAFE for the same action digest; the only route to the plant; reads live state for the safety engine (A3); separate service with signed receipts (A2, Phase 3) | New |
+| Execution broker | Separate service (A2). Executes only with a valid signed receipt for the exact action **and** a SAFE verdict it obtains itself from live voted state (A3); the only route to the plant and the safety engine; nonce store blocks replay | New |
 | Simulator | Isolated `internal` network, no egress, no industrial protocol libraries; built-in hard interlocks (A1); redundant sensors for 2-out-of-3 voting (A3) | New |
-| Telemetry | Structured audit for every decision; DC detections feed `add_risk`; quarantine | Reused primitives + new rules |
+| Telemetry | Structured audit for every decision; detections DC-DET-001..007 plus the control plane's AI-003 feed `add_risk`, quarantine, and an actuation freeze (table below) | Reused primitives + new rules |
+
+**Detections (Phase 3).**
+
+| Rule | Signal | Automatic response |
+|---|---|---|
+| DC-DET-001 | Vendor feed disagrees with voted plant sensors | Risk on the feed source; warning returned to the agent |
+| DC-DET-002 | 3 unsafe or interlock-rejected requests by one agent | Quarantine the agent |
+| DC-DET-003 | Call to a tool that does not exist (probing) | Risk on the agent |
+| DC-DET-004 | Action arguments repeat numbers from untrusted text the session read | Risk on the agent; warning on the approval |
+| DC-DET-005 | Tool pin violation | Quarantine the MCP server |
+| DC-DET-006 | Plant hard limit fired: both engines missed it | Freeze all agent actuation until a facilities reviewer releases it |
+| DC-DET-007 | Sensor channels disagree or are stale | Informational |
+| AI-003 | 5 denied actions (control plane rule, reused) | Quarantine the agent |
 
 ## 7. Framework mappings
 
@@ -268,7 +282,7 @@ v20 revoked T0855 and T0856 and replaced them with T1692.001/.002. Both are note
 | SR 1.1 / 1.2 | Human / software process identification and authentication | Reviewer identity (approvals); signed agent identity |
 | SR 2.1 | Authorization enforcement | OPA/Rego, fail closed |
 | SR 2.8 | Auditable events | Structured audit event per decision |
-| SR 3.1 | Communication integrity | Phase 3: signed decision receipts broker ↔ engines (A2) |
+| SR 3.1 | Communication integrity | Ed25519-signed, single-use execution receipts gateway → broker (A2). Transport is plain HTTP on internal networks; TLS is a residual risk (section 9) |
 | SR 3.4 | Software and information integrity | Description pinning; pinned submodule and images; Phase 3: signed bundles |
 | SR 3.5 | Input validation | Tool schemas at gateway; value checks in safety engine |
 | SR 3.6 | Deterministic output | Fail closed: any engine error means deny / unsafe |
@@ -291,25 +305,31 @@ Findings from the Phase 1 review that shape the integration:
 | D1 | Not an installable package; generic top-level module names | Pinned git submodule; `dcgateway/controlplane.py` is the only import point and verifies module origin |
 | D2 | `dispatch_tool` executes the handler right after approval, with no hook for a safety check | Not used. The gateway composes the primitives so the safety engine always sits between approval and execution |
 | D3 | OPA input is only actor/role/environment/tool; no arguments or labels | Phase 1–2: trust labels and pinning enforced in the gateway. Later (needs approval): upstream optional `attributes` field |
-| D4 | Approval, risk, and quarantine state are in-memory, per process | Gateway and authorization run in one process; the broker moves out in Phase 3 (A2) |
+| D4 | Approval, risk, and quarantine state are in-memory, per process | Resolved for A2: the broker needs none of that state, only a valid receipt, so it runs separately while approvals, risk, and quarantine stay in the gateway process. State is lost on restart (residual) |
 | D5 | Adapter hard-codes `data.aiagent.authz.decision` and uses the `opa` CLI | DC bundle uses that contract; gateway image bundles a pinned `opa` |
 | D6 | Upstream compose uses `opa:latest` with v1 Rego syntax | This repo pins `openpolicyagent/opa:1.21.1-static` |
 | D7 | Upstream tests need `opa` and `openai` locally; 22 of 74 fail without them (fail-closed behavior, not bugs). README claims 85 tests | Noted; our integration tests will run where `opa` is present |
-| D8 | Hard-coded reviewer allowlist (two copies); unauthenticated `clear_containment`; detections hard-code `create_issue_draft`; nothing wires detections to `add_risk` | Phase 2 wires the minimum: a safety or plant-interlock denial adds 25 risk, an authorization denial 10, and a pin violation quarantines the MCP server. Phase 3: DC reviewer roles (facilities/OT), audited quarantine release, full DC detection rules |
+| D8 | Hard-coded reviewer allowlist (two copies); unauthenticated `clear_containment`; detections hard-code `create_issue_draft`; nothing wires detections to `add_risk` | Phase 2 wires the minimum: a safety or plant-interlock denial adds 25 risk, an authorization denial 10, and a pin violation quarantines the MCP server. **Phase 3: closed.** Upstream PR [georgesaks/ai-agent-security-control-plane#2](https://github.com/georgesaks/ai-agent-security-control-plane/pull/2) makes the reviewer allowlist a shared, configurable registry; the submodule is pinned to that PR's commit until it merges. Facilities and security roles, audited quarantine release (security reviewer and reason required; risk capped at 40), and detections DC-DET-001..007 are implemented |
 | D9 | On the development machine, `opa.exe` occasionally crashes with an access violation (about 1 in 40 runs). Git Bash crashes the same way, so this is host-level, not OPA or our code | A crashed evaluation is retried **once** (authorization: only on the adapter's "evaluation failed" reason; safety: only on crash exit codes). A second failure still denies. A guardrail test pins the reason string to the vendored adapter |
-| D10 | Approvals live in the gateway process (control plane in-memory state, D4), and there is no reviewer interface yet | Phase 2 tests approve through `ApprovalDesk`. An interactive MCP session can request approvals, but nobody can grant them until Phase 3 adds a reviewer channel |
+| D10 | Approvals live in the gateway process (control plane in-memory state, D4), and there is no reviewer interface yet | **Phase 3: closed.** Reviewer HTTP API (`127.0.0.1:8001`) and `python -m dcgateway review` CLI, authenticated with reviewer tokens signed by a separate secret |
 
 Approved architecture changes (2026-10-31):
 
 | ID | Change | Addresses | Lands in |
 |---|---|---|---|
 | A1 | Simulated hard interlocks inside the plant model, independent of both engines. The simulator rejects or trips on any command that would breach a hard limit, even if authorization and safety both passed it. | AP2 residual; mirrors a real safety instrumented system | Phase 2 |
-| A2 | Broker as a separate service that executes only with signed receipts from both engines, each bound to the same action digest, single-use and short-lived | Gateway compromise = broker compromise | Phase 3 (Phase 2 keeps the broker in-process behind the same interface) |
+| A2 | Broker as a separate service that executes only with a signed authorization receipt bound to the action digest, single-use and short-lived. Combined with A3, the broker obtains the safety verdict itself over its own network, so only authorization needs a receipt (OPA cannot sign, and a relayed safety verdict would add nothing) | Gateway compromise = broker compromise | **Implemented in Phase 3** |
 | A3 | Safety engine evaluates live plant state read by the broker from the simulator at execution time, with 2-out-of-3 voting on redundant sensors; disagreement or stale data means unsafe (SI-10) | AP2; approval-to-execution time gap | Phase 2 |
 
-Resulting execution path: agent → gateway → authorization (+ approvals) → broker reads live plant state → safety engine → broker executes → simulator interlocks (A1) → plant model.
+Resulting execution path: agent → gateway → authorization (+ approvals) → signed receipt → broker (separate service) verifies receipt → reads live plant state → safety engine → executes → simulator interlocks (A1) → plant model.
+
+What a gateway compromise now buys an attacker: the ability to sign receipts for actions that skip approval. It does **not** bypass the safety engine, the simulator's interlocks, or the network isolation of the plant.
 
 ## 9. Out of scope and residual risk
+
+- Internal service traffic (gateway ↔ broker ↔ safety ↔ simulator) is plain HTTP on isolated Docker networks. Receipts are signed, but state reads and safety verdicts are not; TLS or mTLS is future work.
+- Approval, risk, quarantine, and freeze state is in-memory and lost on gateway restart.
+- The submodule is pinned to an unmerged upstream PR commit. If that PR is squash-merged and its branch deleted, the commit can eventually become unreachable; re-pin to the merge commit.
 
 - Real hardware and protocols. Excluded by rule and enforced by guardrail tests.
 - Compromise of the host running Docker, or of the simulator's authoritative sensors (see A1).

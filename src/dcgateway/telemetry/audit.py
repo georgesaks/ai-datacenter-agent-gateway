@@ -11,7 +11,7 @@ from dataclasses import asdict
 import json
 from pathlib import Path
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from dcgateway.controlplane import build_audit_event
 
@@ -20,7 +20,12 @@ class AuditLog:
     def __init__(self, path: Path | None = None):
         self.path = path
         self.records: list[dict[str, Any]] = []
+        self._subscribers: list[Callable[[dict[str, Any]], None]] = []
         self._lock = threading.Lock()
+
+    def subscribe(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        """Call callback with every new record (detections consume the stream this way)."""
+        self._subscribers.append(callback)
 
     def record(self, *, actor: str, role: str, environment: str, tool_name: str, decision: str,
                reason: str, stage: str, **context: Any) -> dict[str, Any]:
@@ -32,4 +37,6 @@ class AuditLog:
             if self.path is not None:
                 with self.path.open("a", encoding="utf-8") as handle:
                     handle.write(json.dumps(record, sort_keys=True, default=str) + "\n")
+        for callback in self._subscribers:
+            callback(record)
         return record

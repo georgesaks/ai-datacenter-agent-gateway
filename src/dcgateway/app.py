@@ -1,9 +1,14 @@
-"""Wires the gateway, broker, safety engine, and simulated plant together.
+"""Wires the gateway, reviewer desk, detections, broker, and simulated plant.
 
-Natively (the default) everything runs in one Python process: the plant is
-in-process and both Rego bundles are evaluated with the local opa CLI. Set
-DCGW_SIMULATOR_URL and/or DCGW_SAFETY_URL to use the HTTP services instead
-(as in Docker Compose).
+Modes, chosen by environment:
+
+* default (native, tests): broker and plant in-process; both Rego bundles via
+  the local opa CLI. Receipt keys come from DCGW_RECEIPT_KEY if set, otherwise
+  an ephemeral key pair is generated for the process.
+* DCGW_BROKER_URL: the broker is a separate service (`python -m dcbroker`, or
+  the broker container). The gateway then has no route to the plant or the
+  safety engine at all; DCGW_RECEIPT_KEY is required.
+* DCGW_SIMULATOR_URL (in-process broker only): the plant is `python -m dcsim`.
 """
 
 from __future__ import annotations
@@ -12,14 +17,20 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from dcbroker.broker import Broker
+from dcbroker.plant_port import HttpPlant, InProcessPlant, PlantPort
+from dcbroker.receipts import ReceiptVerifier, load_private_key
+from dcbroker.safety import OpaCliSafety, OpaHttpSafety, SafetyEngine
 from dcgateway import config
-from dcgateway.approvals import ApprovalDesk
-from dcgateway.broker.broker import Broker
-from dcgateway.broker.plant_port import HttpPlant, InProcessPlant, PlantPort
+from dcgateway.approvals import ApprovalDesk, load_reviewers
+from dcgateway.broker_client import BrokerPort, HttpBroker, ReceiptSigner
 from dcgateway.gateway.core import Gateway
 from dcgateway.gateway.registry import ToolRegistry, load_pins
-from dcgateway.safety.client import OpaCliSafety, OpaHttpSafety, SafetyEngine
+from dcgateway.review import ReviewService
 from dcgateway.telemetry.audit import AuditLog
+from dcgateway.telemetry.detections import Detector
 from dcgateway.third_party import VendorToolServer
 from dcgateway.tools import FirstPartyServer
 from dcsim.external import TicketStore, VendorFeed
@@ -30,44 +41,68 @@ from dcsim.runner import PlantRunner
 @dataclass
 class Stack:
     gateway: Gateway
-    broker: Broker
+    broker: BrokerPort
     runner: PlantRunner | None
     tickets: TicketStore
     vendor_feed: VendorFeed
     vendor_server: VendorToolServer
     approvals: ApprovalDesk
+    review: ReviewService
     audit: AuditLog
+    detector: Detector
 
 
-def build_stack(*, signing_secret: str | None, plant: Plant | None = None,
-                safety: SafetyEngine | None = None, pins_path: Path = config.TOOL_PINS,
+def _remote_mirror(broker: BrokerPort):
+    def read() -> dict:
+        m = broker.read_state()["measurements"]
+        return {"loop_pressure_kpa": m.get("loop.pressure_kpa"), "loop_flow_lpm": m.get("loop.flow_lpm"),
+                "cdu_supply_c": {k.split(".")[1]: v for k, v in m.items() if k.endswith(".supply_c")}}
+    return read
+
+
+def build_stack(*, signing_secret: str | None, reviewer_secret: str | None = None, plant: Plant | None = None,
+                safety: SafetyEngine | None = None, receipt_key: Ed25519PrivateKey | None = None,
+                pins_path: Path = config.TOOL_PINS, reviewers_path: Path = config.REVIEWERS,
                 audit_path: Path | None = None) -> Stack:
     opa = config.find_opa()
-    simulator_url = os.environ.get("DCGW_SIMULATOR_URL")
-    safety_url = os.environ.get("DCGW_SAFETY_URL")
+    broker_url = os.environ.get("DCGW_BROKER_URL")
+    key_path = os.environ.get("DCGW_RECEIPT_KEY")
+    if receipt_key is None:
+        if key_path:
+            receipt_key = load_private_key(Path(key_path))
+        elif broker_url:
+            raise RuntimeError("DCGW_RECEIPT_KEY is required when the broker runs as a separate service")
+        else:
+            receipt_key = Ed25519PrivateKey.generate()
 
     runner: PlantRunner | None = None
-    if simulator_url and plant is None:
-        port: PlantPort = HttpPlant(simulator_url)
-        # External sources still need a plant view; in HTTP mode they read a local shadow.
-        feed_plant = Plant()
+    if broker_url:
+        broker: BrokerPort = HttpBroker(broker_url)
+        feed = VendorFeed(reader=_remote_mirror(broker))
     else:
-        runner = PlantRunner(plant or Plant())
-        port = InProcessPlant(runner)
-        feed_plant = runner.plant
+        simulator_url = os.environ.get("DCGW_SIMULATOR_URL")
+        if simulator_url and plant is None:
+            port: PlantPort = HttpPlant(simulator_url)
+        else:
+            runner = PlantRunner(plant or Plant())
+            port = InProcessPlant(runner)
+        if safety is None:
+            safety_url = os.environ.get("DCGW_SAFETY_URL")
+            safety = OpaHttpSafety(safety_url) if safety_url else OpaCliSafety(opa, config.SAFETY_BUNDLE)
+        broker = Broker(port, safety, ReceiptVerifier(receipt_key.public_key()))
+        feed = VendorFeed(runner.plant) if runner else VendorFeed(reader=_remote_mirror(broker))
 
-    if safety is None:
-        safety = OpaHttpSafety(safety_url) if safety_url else OpaCliSafety(opa, config.SAFETY_BUNDLE)
-
-    broker = Broker(port, safety)
     tickets = TicketStore()
-    feed = VendorFeed(feed_plant)
     vendor_server = VendorToolServer(feed)
     registry = ToolRegistry(load_pins(pins_path))
     registry.add_server(FirstPartyServer(broker, tickets, feed))
     registry.add_server(vendor_server)
-    approvals = ApprovalDesk()
+
+    approvals = ApprovalDesk(load_reviewers(reviewers_path), reviewer_secret, precheck=broker.precheck)
     audit = AuditLog(audit_path)
-    gateway = Gateway(registry=registry, broker=broker, signing_secret=signing_secret, opa_binary=opa,
-                      audit=audit, approvals=approvals)
-    return Stack(gateway, broker, runner, tickets, feed, vendor_server, approvals, audit)
+    detector = Detector()
+    gateway = Gateway(registry=registry, broker=broker, signer=ReceiptSigner(receipt_key),
+                      signing_secret=signing_secret, opa_binary=opa, approvals=approvals,
+                      audit=audit, detector=detector)
+    return Stack(gateway, broker, runner, tickets, feed, vendor_server, approvals,
+                 ReviewService(gateway, approvals), audit, detector)

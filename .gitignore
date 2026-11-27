@@ -11,5 +11,6 @@ build/
 .env
 *.local
 .tools/
+.keys/
 demo/output/
 benchmarks/results/

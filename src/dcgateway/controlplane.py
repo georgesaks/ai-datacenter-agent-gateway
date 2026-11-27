@@ -33,6 +33,7 @@ CONTROL_PLANE_ROOT = Path(
 ).resolve()
 
 _MODULES = (
+    "approval.reviewers",
     "identity.agent_identity",
     "policy.engine",
     "policy.opa_engine",
@@ -67,7 +68,7 @@ if not (CONTROL_PLANE_ROOT / "policy" / "opa_engine.py").is_file():
 if str(CONTROL_PLANE_ROOT) not in sys.path:
     sys.path.insert(0, str(CONTROL_PLANE_ROOT))
 
-_identity, _engine, _opa, _approval, _dual, _risk, _containment, _audit, _detection = (
+_reviewers, _identity, _engine, _opa, _approval, _dual, _risk, _containment, _audit, _detection = (
     _load(name) for name in _MODULES
 )
 
@@ -87,9 +88,10 @@ PolicyContext = _engine.PolicyContext
 PolicyDecision = _engine.PolicyDecision
 evaluate_opa = _opa.evaluate_opa
 
-# Human approvals (single and four-eyes). AUTHORIZED_REVIEWERS is the control
-# plane's hard-coded allowlist (finding D8).
-AUTHORIZED_REVIEWERS = frozenset(_approval.AUTHORIZED_REVIEWERS)
+# Human approvals (single and four-eyes). The reviewer allowlist is the
+# control plane's shared registry (upstream PR #2, finding D8).
+configure_reviewers = _reviewers.configure_reviewers
+authorized_reviewers = _reviewers.authorized_reviewers
 arguments_digest = _approval.arguments_digest
 create_approval_request = _approval.create_approval_request
 review_approval = _approval.review_approval
@@ -101,7 +103,9 @@ consume_dual_approval = _dual.consume_dual_approval
 # Risk, containment, audit, detection
 get_risk = _risk.get_risk
 add_risk = _risk.add_risk
+reduce_risk = _risk.reduce_risk
 quarantine_actor = _containment.quarantine_actor
+clear_containment = _containment.clear_containment
 is_quarantined = _containment.is_quarantined
 get_containment = _containment.get_containment
 AuditEvent = _audit.AuditEvent
@@ -110,9 +114,15 @@ Detection = _detection.Detection
 detect_repeated_denials = _detection.detect_repeated_denials
 
 
+def quarantined() -> dict[str, str]:
+    """Current quarantine records as {principal: reason} (read-only view)."""
+    return {actor: record.reason for actor, record in _containment._QUARANTINED.items()}
+
+
 def reset_state() -> None:
     """Clear the control plane's in-memory approvals, risk, and quarantine (tests and demos only)."""
     _approval.clear_approvals()
     _dual.clear_dual_approvals()
     _risk._SCORES.clear()
     _containment._QUARANTINED.clear()
+    _reviewers.reset_reviewers()

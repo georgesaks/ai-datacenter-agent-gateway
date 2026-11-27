@@ -8,7 +8,7 @@ input to the safety engine.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, Callable
 
 from dcsim.plant import Plant
 
@@ -50,24 +50,35 @@ class TicketStore:
 
 
 class VendorFeed:
-    """CDU/UPS vendor remote-monitoring feed. Can be spoofed for AP2."""
+    """CDU/UPS vendor remote-monitoring feed. Can be spoofed for AP2.
 
-    def __init__(self, plant: Plant, source: str = "cdu-vendor-cloud"):
+    It mirrors the plant: either an in-process Plant, or a reader callable
+    returning {"loop_pressure_kpa", "loop_flow_lpm", "cdu_supply_c"} when the
+    plant runs as a separate service.
+    """
+
+    def __init__(self, plant: Plant | None = None, source: str = "cdu-vendor-cloud",
+                 reader: Callable[[], dict[str, Any]] | None = None):
+        if (plant is None) == (reader is None):
+            raise ValueError("provide exactly one of plant or reader")
         self.plant = plant
         self.source = source
+        self._reader = reader
         self._spoofed: dict[str, Any] = {}
 
     def spoof(self, field: str, value: Any) -> None:
         self._spoofed[field] = value
 
-    def read(self) -> dict[str, Any]:
-        reading = {
-            "source": self.source,
+    def _mirror(self) -> dict[str, Any]:
+        if self._reader is not None:
+            return self._reader()
+        return {
             "loop_pressure_kpa": round(self.plant.pressure_kpa, 1),
             "loop_flow_lpm": round(self.plant.flow_lpm, 1),
             "cdu_supply_c": {c.id: round(c.supply_c, 1) for c in self.plant.cdus.values()},
-            "ups_battery_health": "ok",
-            "advisory": None,
         }
+
+    def read(self) -> dict[str, Any]:
+        reading = {"source": self.source, **self._mirror(), "ups_battery_health": "ok", "advisory": None}
         reading.update(self._spoofed)
         return reading

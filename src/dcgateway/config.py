@@ -12,6 +12,8 @@ POLICY_DIR = Path(os.environ.get("DCGW_POLICY_DIR", REPO_ROOT / "policies"))
 AUTHZ_BUNDLE = POLICY_DIR / "authz"
 SAFETY_BUNDLE = POLICY_DIR / "safety"
 TOOL_PINS = Path(os.environ.get("DCGW_TOOL_PINS", REPO_ROOT / "config" / "tool-pins.lock.json"))
+REVIEWERS = Path(os.environ.get("DCGW_REVIEWERS", REPO_ROOT / "config" / "reviewers.json"))
+KEYS_DIR = Path(os.environ.get("DCGW_KEYS_DIR", REPO_ROOT / ".keys"))
 ENVIRONMENT = "simulation"
 
 

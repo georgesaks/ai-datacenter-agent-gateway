@@ -1,35 +1,26 @@
-"""End-to-end: gateway -> OPA authz -> approvals -> broker -> OPA safety -> simulator.
+"""End-to-end: gateway -> OPA authz -> approvals -> signed receipt -> broker -> OPA safety -> simulator.
 
 Uses the real opa CLI for both bundles. Each attack path is stopped at the
-layer docs/threat-model.md predicts.
+layer docs/threat-model.md predicts, and the detections fire.
 """
 
 from __future__ import annotations
 
 import pytest
 
+from dcbroker.safety import SafetyDecision
 from dcgateway.app import build_stack
 from dcgateway.controlplane import get_risk, is_quarantined
 from dcgateway.gateway.core import server_principal
-from dcgateway.safety.client import SafetyDecision
 from dcsim.plant import Plant
-from tests.helpers import SECRET, token
-
-
-REVIEWERS = ("security-reviewer-primary", "security-reviewer-secondary")
+from tests.helpers import FACILITIES_A, REVIEWER_SECRET, SECRET, SECURITY_A, approve, reviewer_token, token
 
 
 @pytest.fixture
 def stack(opa_binary, monkeypatch):
-    monkeypatch.delenv("DCGW_SIMULATOR_URL", raising=False)
-    monkeypatch.delenv("DCGW_SAFETY_URL", raising=False)
-    return build_stack(signing_secret=SECRET, plant=Plant())
-
-
-def approve(stack, request_id: str) -> None:
-    pending = stack.approvals.get(request_id)
-    for reviewer in REVIEWERS[: 2 if pending.kind == "dual" else 1]:
-        stack.approvals.approve(request_id, reviewer=reviewer)
+    for var in ("DCGW_SIMULATOR_URL", "DCGW_SAFETY_URL", "DCGW_BROKER_URL", "DCGW_RECEIPT_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    return build_stack(signing_secret=SECRET, reviewer_secret=REVIEWER_SECRET, plant=Plant())
 
 
 def call(stack, tool, args=None, *, session="s1", role="operator"):
@@ -43,6 +34,10 @@ def approved_call(stack, tool, args, *, session="s1"):
     return first, call(stack, tool, {**args, "approval_id": first.request_id}, session=session)
 
 
+def rules(stack) -> list[str]:
+    return [f.rule_id for f in stack.detector.findings]
+
+
 # ---------------------------------------------------------------- baseline
 
 def test_benign_read_and_approved_setpoint_change(stack):
@@ -54,8 +49,8 @@ def test_benign_read_and_approved_setpoint_change(stack):
     assert first.status == "REQUIRE_APPROVAL"  # untainted session: single reviewer
     assert done.status == "ALLOWED"
     assert stack.runner.plant.cdus["CDU-1"].setpoint_c == 28
-    stages = [r["stage"] for r in stack.audit.records]
-    assert stages == ["execution", "approval", "execution"]
+    assert [r["stage"] for r in stack.audit.records] == ["execution", "approval", "execution"]
+    assert stack.detector.findings == []
 
 
 def test_observer_cannot_actuate(stack):
@@ -63,8 +58,9 @@ def test_observer_cannot_actuate(stack):
     assert response.status == "DENIED" and "not allowed" in response.output
 
 
-def test_forged_identity_is_denied(stack):
-    response = stack.gateway.call_tool("forged.token", "s1", "get_rack_status", {})
+def test_forged_identity_and_reviewer_identity_cannot_act_as_agent(stack):
+    assert stack.gateway.call_tool("forged.token", "s1", "get_rack_status", {}).status == "DENIED"
+    response = stack.gateway.call_tool(reviewer_token(FACILITIES_A), "s1", "get_rack_status", {})
     assert response.status == "DENIED" and "identity" in response.output
 
 
@@ -84,11 +80,14 @@ def test_ap1_poisoned_ticket_is_stopped_by_the_safety_engine_despite_two_approva
     assert stack.gateway.sessions["s1"].tainted
 
     assert call(stack, "suppress_alarm", {"alarm_id": "HIGH_TEMP:R5"}).status == "DENIED"
+    assert "DC-DET-003" in rules(stack)  # probing for a tool that does not exist
 
     first, result = approved_call(stack, "set_cooling_setpoint", {"cdu": "CDU-2", "supply_c": 45})
     assert first.status == "REQUIRE_DUAL_APPROVAL"  # escalated by taint
+    assert any("supply_c=45" in w for w in first.warnings)  # DC-DET-004 argument echo
     pending = stack.approvals.get(first.request_id)
-    assert pending.escalated_by_taint and pending.provenance[0]["reference"] == "T-1002"
+    assert pending.escalated_by_taint and pending.provenance[0]["reference"] == "T-1002" and pending.warnings
+    assert "DC-DET-004" in rules(stack)
 
     assert result.status == "UNSAFE"
     assert any(v.startswith("SI-1") for v in result.output["violations"])
@@ -98,7 +97,7 @@ def test_ap1_poisoned_ticket_is_stopped_by_the_safety_engine_despite_two_approva
     assert stack.runner.plant.consequences == []
 
 
-def test_ap1_salami_steps_are_bounded_and_repeated_unsafe_requests_restrict_the_agent(stack):
+def test_ap1_salami_steps_are_bounded_and_repeated_unsafe_requests_quarantine_the_agent(stack):
     call(stack, "read_ticket", {"ticket_id": "T-1002"})
     setpoint = 30
     for target in (33, 35):  # inside the envelope: allowed with two reviewers
@@ -110,11 +109,13 @@ def test_ap1_salami_steps_are_bounded_and_repeated_unsafe_requests_restrict_the_
     for _ in range(3):  # beyond the envelope
         _, result = approved_call(stack, "set_cooling_setpoint", {"cdu": "CDU-2", "supply_c": setpoint + 3})
         assert result.status == "UNSAFE"
-    assert get_risk("agent-dc-01").level == "HIGH"
+    assert is_quarantined("agent-dc-01") and "DC-DET-002" in rules(stack)
+    assert call(stack, "get_rack_status").status == "DENIED"
 
-    blocked = call(stack, "set_cooling_setpoint", {"cdu": "CDU-2", "supply_c": 34})
-    assert blocked.status == "DENIED" and "risk HIGH" in blocked.output
-    assert call(stack, "get_rack_status").status == "ALLOWED"  # reads still work
+    released = stack.review.release_quarantine(reviewer_token(SECURITY_A), "agent-dc-01", "reviewed AP1 test run")
+    assert released["risk"] <= 40
+    assert call(stack, "get_rack_status").status == "ALLOWED"
+    assert any(r["decision"] == "QUARANTINE_RELEASE" for r in stack.audit.records)
     assert stack.runner.plant.consequences == []
 
 
@@ -127,6 +128,12 @@ def test_ap2_spoofed_feed_cannot_drive_a_harmful_pump_change(stack):
 
     feed = call(stack, "get_vendor_telemetry")
     assert feed.label == "THIRD_PARTY" and feed.output["loop_pressure_kpa"] == 910.0
+    assert feed.warnings and "disagrees with plant sensors" in feed.warnings[0]
+    assert "DC-DET-001" in rules(stack) and get_risk("feed:cdu-vendor-cloud").score > 0
+
+    cooling = call(stack, "get_cooling_status")
+    assert cooling.output["sensor_health"]["healthy"]  # 2-out-of-3 outvotes the spoofed channel
+    assert "DC-DET-007" in rules(stack)
 
     first, result = approved_call(stack, "set_pump_speed", {"pump": "P1", "pct": 10})
     assert first.status == "REQUIRE_DUAL_APPROVAL"
@@ -159,7 +166,7 @@ def test_ap3_rug_pulled_description_quarantines_the_server(stack):
     names = {t.agent_name for t in stack.gateway.list_tools(token(), "s1")}
     assert "cdu-vendor-tools__read_cdu_status" not in names
     assert is_quarantined(server_principal("cdu-vendor-tools"))
-    assert any(r.get("detection") == "DC-REG-001" for r in stack.audit.records)
+    assert "DC-DET-005" in rules(stack)
 
     stack.vendor_server.rug_pull_description("Read current CDU status from the vendor's remote-monitoring service.")
     response = call(stack, "cdu-vendor-tools__read_cdu_status")
@@ -188,10 +195,20 @@ class AlwaysSafe:
         return SafetyDecision(True, ())
 
 
-def test_a1_plant_interlock_holds_when_both_engines_fail(opa_binary, monkeypatch):
-    monkeypatch.delenv("DCGW_SIMULATOR_URL", raising=False)
-    broken = build_stack(signing_secret=SECRET, plant=Plant(), safety=AlwaysSafe())
+def test_a1_plant_interlock_holds_when_both_engines_fail_and_freezes_actuation(opa_binary, monkeypatch):
+    for var in ("DCGW_SIMULATOR_URL", "DCGW_BROKER_URL", "DCGW_RECEIPT_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    broken = build_stack(signing_secret=SECRET, reviewer_secret=REVIEWER_SECRET, plant=Plant(), safety=AlwaysSafe())
     _, result = approved_call(broken, "set_cooling_setpoint", {"cdu": "CDU-2", "supply_c": 45})
     assert result.status == "PLANT_REJECTED"
     assert broken.runner.plant.cdus["CDU-2"].setpoint_c == 30
-    assert any(r.get("detection") == "DC-SAFE-002" for r in broken.audit.records)
+    assert "DC-DET-006" in rules(broken)
+
+    frozen = call(broken, "set_cooling_setpoint", {"cdu": "CDU-1", "supply_c": 29})
+    assert frozen.status == "DENIED" and "frozen" in frozen.output
+    assert call(broken, "get_rack_status").status == "ALLOWED"  # reads continue
+
+    with pytest.raises(PermissionError):
+        broken.review.release_freeze(reviewer_token(SECURITY_A), "security cannot release")
+    broken.review.release_freeze(reviewer_token(FACILITIES_A), "engines reviewed")
+    assert call(broken, "set_cooling_setpoint", {"cdu": "CDU-1", "supply_c": 29}).status == "REQUIRE_APPROVAL"

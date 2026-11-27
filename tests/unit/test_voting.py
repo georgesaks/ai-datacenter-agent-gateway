@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dcgateway.broker.voting import vote
+from dcbroker.voting import vote
 from dcsim.plant import Plant
 
 

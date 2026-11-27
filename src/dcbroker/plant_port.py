@@ -7,10 +7,11 @@ dcsim` (or the simulator container on the internal plant network).
 from __future__ import annotations
 
 import json
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib import error, request
 
-from dcsim.runner import PlantRunner
+if TYPE_CHECKING:  # the broker service itself only ever uses HttpPlant
+    from dcsim.runner import PlantRunner
 
 
 class PlantUnavailable(RuntimeError):
@@ -24,7 +25,7 @@ class PlantPort(Protocol):
 
 
 class InProcessPlant:
-    def __init__(self, runner: PlantRunner):
+    def __init__(self, runner: "PlantRunner"):
         self.runner = runner
 
     def snapshot(self) -> dict[str, Any]:

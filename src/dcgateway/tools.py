@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from dcgateway.broker.broker import Broker
+from dcgateway.broker_client import BrokerPort
 from dcgateway.gateway.registry import FIRST_PARTY_SERVER, ToolOutput, ToolSpec
 from dcgateway.labels import Provenance, TrustLabel
 from dcsim.external import TicketStore, VendorFeed
@@ -70,7 +70,7 @@ ACTUATORS = frozenset(name for name, *_, annotations in _DEFINITIONS if annotati
 class FirstPartyServer:
     server_id = FIRST_PARTY_SERVER
 
-    def __init__(self, broker: Broker, tickets: TicketStore, vendor_feed: VendorFeed):
+    def __init__(self, broker: BrokerPort, tickets: TicketStore, vendor_feed: VendorFeed):
         self._broker = broker
         self._tickets = tickets
         self._vendor_feed = vendor_feed

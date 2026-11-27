@@ -1,11 +1,13 @@
 # SIMULATION ONLY. Nothing here may reach real BMS, PLC, UPS, or cooling hardware.
 #
 # Zones (see docs/threat-model.md, IEC 62443 mapping):
-#   edge    - agent-facing MCP endpoint, bound to localhost only
+#   edge    - agent MCP endpoint and reviewer API, bound to localhost only
+#   control - gateway <-> execution broker (internal)
 #   safety  - broker <-> independent physical safety engine (internal)
 #   plant   - broker <-> simulated data center (internal, no egress)
-# Authorization (OPA/Rego) runs in-process in the gateway via the reused
-# control plane's `opa eval` adapter; its bundle is policies/authz.
+# The gateway has no route to the safety engine or the plant: only the broker
+# does, and it executes only with a receipt signed by the gateway (A2).
+# Generate keys first: python -m dcgateway keys
 name: dc-agent-gateway
 
 x-hardening: &hardening
@@ -20,16 +22,34 @@ services:
       context: .
       dockerfile: docker/gateway.Dockerfile
     environment:
-      # Empty means the control plane denies every call (fail closed).
+      # Empty secrets mean every agent call / review is denied (fail closed).
       AGENT_IDENTITY_SIGNING_SECRET: ${DCGW_IDENTITY_SIGNING_SECRET:-}
-      DCGW_SAFETY_URL: http://opa-safety:8181/v1/data/dcsafety/decision
-      DCGW_SIMULATOR_URL: http://simulator:9000
-      DCGW_AGENT_TOKEN: ${DCGW_AGENT_TOKEN:-}
-    stdin_open: true
+      DCGW_REVIEWER_SIGNING_SECRET: ${DCGW_REVIEWER_SIGNING_SECRET:-}
+      DCGW_BROKER_URL: http://broker:9100
+      DCGW_RECEIPT_KEY: /run/keys/receipt-signing.pem
+      DCGW_HOST: 0.0.0.0
+      DCGW_REVIEW_HOST: 0.0.0.0
+    volumes:
+      - ./.keys/receipt-signing.pem:/run/keys/receipt-signing.pem:ro
     tmpfs: [/tmp]
     ports:
       - "127.0.0.1:8000:8000"
-    networks: [edge, safety, plant]
+      - "127.0.0.1:8001:8001"
+    networks: [edge, control]
+    depends_on: [broker]
+
+  broker:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/broker.Dockerfile
+    environment:
+      DCBROKER_SIMULATOR_URL: http://simulator:9000
+      DCBROKER_SAFETY_URL: http://opa-safety:8181/v1/data/dcsafety/decision
+      DCBROKER_VERIFY_KEY: /run/keys/receipt-verify.pem
+    volumes:
+      - ./.keys/receipt-verify.pem:/run/keys/receipt-verify.pem:ro
+    networks: [control, safety, plant]
     depends_on: [opa-safety, simulator]
 
   opa-safety:
@@ -49,6 +69,8 @@ services:
 
 networks:
   edge: {}
+  control:
+    internal: true
   safety:
     internal: true
   plant:

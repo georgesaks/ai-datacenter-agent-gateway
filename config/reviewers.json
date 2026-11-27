@@ -1,0 +1,9 @@
+{
+  "comment": "Simulation reviewer identities. Tokens are signed with DCGW_REVIEWER_SIGNING_SECRET and must carry role reviewer:<role>.",
+  "reviewers": {
+    "facilities-reviewer-ana": "facilities",
+    "facilities-reviewer-ben": "facilities",
+    "security-reviewer-primary": "security",
+    "security-reviewer-secondary": "security"
+  }
+}
