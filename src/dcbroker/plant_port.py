@@ -37,14 +37,17 @@ class InProcessPlant:
 
 
 class HttpPlant:
-    def __init__(self, base_url: str, timeout_seconds: float = 3.0):
+    def __init__(self, base_url: str, timeout_seconds: float = 3.0, command_token: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.timeout_seconds = timeout_seconds
+        self.command_token = command_token
 
     def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = request.Request(self.base_url + path, data=data, method=method,
-                              headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        if self.command_token:
+            headers["X-Command-Token"] = self.command_token
+        req = request.Request(self.base_url + path, data=data, method=method, headers=headers)
         try:
             with request.urlopen(req, timeout=self.timeout_seconds) as response:
                 return json.loads(response.read().decode("utf-8"))

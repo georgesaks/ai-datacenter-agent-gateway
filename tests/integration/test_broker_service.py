@@ -1,4 +1,4 @@
-"""A2 with the broker as a separate HTTP service: the gateway reaches the plant only through it."""
+"""R2 with the broker as a separate HTTP service: the gateway reaches the plant only through it."""
 
 from __future__ import annotations
 

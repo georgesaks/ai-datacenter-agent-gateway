@@ -1,4 +1,4 @@
-"""2-out-of-3 voting over the simulator's triplicated sensors (A3).
+"""2-out-of-3 voting over the simulator's triplicated sensors (R3).
 
 For each measurement: drop channels older than MAX_AGE_S, take the median of
 the rest, and accept it only if at least two channels agree with it within a

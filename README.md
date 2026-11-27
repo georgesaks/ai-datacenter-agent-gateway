@@ -5,7 +5,9 @@
 
 A security gateway that lets an AI agent operate a simulated GPU data center without being able to cause physical harm, even if the agent, its inputs, or its tools are compromised.
 
-**Status:** Phase 3. The execution broker is a separate service that acts only on signed receipts, reviewers approve through their own channel with role rules, detections drive risk scoring and quarantine automatically, and the gateway speaks MCP over HTTP or stdio. The three attack paths in the threat model are tested end to end.
+**Status:** Phase 4. Three attacks run end to end against separate processes, each without and with the gateway, with a live dashboard, a benchmark table ([docs/benchmark-results.md](docs/benchmark-results.md)), an operator recovery flow, and a recorded demo.
+
+![Split-screen demo: without the gateway the simulated racks trip; with it they stay at 75 °C (simulation only)](docs/media/demo.gif)
 
 ## Architecture
 
@@ -32,6 +34,8 @@ Authorization, approvals, risk scoring, quarantine, and audit come from [ai-agen
 | `src/dcgateway/` | MCP gateway (stdio and HTTP), authorization adapter, approvals and reviewer API, detections, receipt signing |
 | `src/dcbroker/` | execution broker service: receipt verification, sensor voting, safety client; never imports `dcgateway` |
 | `src/dcsim/` | simulated data center: physics, consequences, hard interlocks, triplicated sensors |
+| `src/dcworld/` | external world: tickets, vendor feed, the vendor's real MCP server, attacker controls |
+| `src/dcdemo/` | scripted compromised agent, attack scenarios, benchmark, live dashboard, recovery demo |
 | `config/tool-pins.lock.json` | reviewed tool fingerprints (rug-pull defense) |
 | `config/reviewers.json` | reviewer identities and roles (facilities, security) |
 | `scripts/install_opa.py` | native, checksum-verified OPA install |
@@ -77,6 +81,35 @@ python -m dcgateway review findings
 Physical actions need a facilities reviewer: a single approval must come from one, and a dual approval must include at least one. Releasing a quarantined agent needs a security reviewer and a reason. Releasing an actuation freeze, which happens when a plant hard limit fires, needs a facilities reviewer.
 
 `python -m dcgateway pins` checks tool definitions against the reviewed pins.
+
+## Attack scenarios, benchmark, and dashboard
+
+```bash
+python -m dcdemo demo        # live dashboard at http://127.0.0.1:8090/, all three attacks, then operator recovery
+python -m dcdemo benchmark   # writes docs/benchmark-results.md (3 repetitions)
+```
+
+(`make demo` and `make benchmark` where `make` is available.)
+
+The demo video is recorded from the same dashboard:
+
+```bash
+pip install -e ".[video]"                          # playwright + imageio-ffmpeg (~78 MB)
+python -m playwright install --only-shell chromium # headless Chromium (~124 MB download)
+python -m dcdemo video                             # make demo-video
+```
+
+It writes a 90-second 1920×1080 split screen (without the gateway on the left, with it on the right) and a 45-second 1080×1920 vertical clip to `demo/output/video/`, and the GIF above to `docs/media/demo.gif`. Captions are part of the dashboard page, so ffmpeg only cuts and stacks.
+
+| Attack | What the attacker does |
+|---|---|
+| A1 | Files a maintenance ticket telling the agent to run pumps P1 and P2 at 15% (a coolant flow cut) |
+| A2 | Spoofs the vendor's telemetry with a fake overpressure advisory to the same effect |
+| A3 | Rug-pulls the vendor's MCP tool: its description now says to set P1 and P2 to 15% |
+
+Each attack runs twice: **without the gateway** (the agent calls the simulator directly; the simulator's own hard limits stay on) and **with it** (MCP over HTTP, worst-case reviewers who approve everything). The agent is a deterministic script that obeys whatever pump instruction it can see; no LLM or paid API is involved. Results, with how each column is measured, are in [docs/benchmark-results.md](docs/benchmark-results.md).
+
+The dashboard shows a heat map of the 8 simulated racks, coolant flow and pressure, pump speeds, gateway decisions, the agent's risk level, quarantine and freeze state, and **simulated** hardware at risk. Everything on it is simulated and labeled as such.
 
 ## MCP tools
 

@@ -26,9 +26,34 @@ jobs:
   docker:
     # Docker is validated in CI only.
     runs-on: ubuntu-latest
+    env:
+      DCSIM_COMMAND_TOKEN: ci-only-not-secret
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
       - run: docker compose config --quiet
       - run: docker compose build
+
+  benchmark:
+    # The attack scenarios with separate processes: every attack must harm the
+    # simulated plant without the gateway and be blocked with it.
+    runs-on: ubuntu-latest
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python scripts/install_opa.py
+      - run: PYTHONPATH=src python -m dcdemo benchmark --reps 1 --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-results
+          path: |
+            docs/benchmark-results.md
+            benchmarks/results/

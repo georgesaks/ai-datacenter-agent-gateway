@@ -1,4 +1,4 @@
-"""2-out-of-3 sensor voting (A3)."""
+"""2-out-of-3 sensor voting (R3)."""
 
 from __future__ import annotations
 

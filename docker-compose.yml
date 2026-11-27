@@ -5,6 +5,8 @@
 #   control - gateway <-> execution broker (internal)
 #   safety  - broker <-> independent physical safety engine (internal)
 #   plant   - broker <-> simulated data center (internal, no egress)
+#   telemetry - simulator's read-only telemetry -> external world (vendor feed mirror)
+# The simulator accepts commands only with DCSIM_COMMAND_TOKEN, which only the broker holds.
 # The gateway has no route to the safety engine or the plant: only the broker
 # does, and it executes only with a receipt signed by the gateway (A2).
 # Generate keys first: python -m dcgateway keys
@@ -27,6 +29,7 @@ services:
       DCGW_REVIEWER_SIGNING_SECRET: ${DCGW_REVIEWER_SIGNING_SECRET:-}
       DCGW_BROKER_URL: http://broker:9100
       DCGW_RECEIPT_KEY: /run/keys/receipt-signing.pem
+      DCGW_WORLD_URL: http://world:9400
       DCGW_HOST: 0.0.0.0
       DCGW_REVIEW_HOST: 0.0.0.0
     volumes:
@@ -36,7 +39,7 @@ services:
       - "127.0.0.1:8000:8000"
       - "127.0.0.1:8001:8001"
     networks: [edge, control]
-    depends_on: [broker]
+    depends_on: [broker, world]
 
   broker:
     <<: *hardening
@@ -47,6 +50,7 @@ services:
       DCBROKER_SIMULATOR_URL: http://simulator:9000
       DCBROKER_SAFETY_URL: http://opa-safety:8181/v1/data/dcsafety/decision
       DCBROKER_VERIFY_KEY: /run/keys/receipt-verify.pem
+      DCBROKER_SIMULATOR_TOKEN: ${DCSIM_COMMAND_TOKEN:?set DCSIM_COMMAND_TOKEN (any random string)}
     volumes:
       - ./.keys/receipt-verify.pem:/run/keys/receipt-verify.pem:ro
     networks: [control, safety, plant]
@@ -65,7 +69,18 @@ services:
     build:
       context: .
       dockerfile: docker/simulator.Dockerfile
-    networks: [plant]
+    environment:
+      # Required: without it Compose refuses to start, so the plant never accepts unauthenticated commands.
+      DCSIM_COMMAND_TOKEN: ${DCSIM_COMMAND_TOKEN:?set DCSIM_COMMAND_TOKEN (any random string)}
+    networks: [plant, telemetry]
+
+  world:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: docker/world.Dockerfile
+    networks: [edge, telemetry]
+    depends_on: [simulator]
 
 networks:
   edge: {}
@@ -74,4 +89,6 @@ networks:
   safety:
     internal: true
   plant:
+    internal: true
+  telemetry:
     internal: true

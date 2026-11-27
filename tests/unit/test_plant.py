@@ -1,4 +1,4 @@
-"""Simulator physics, consequences (C1-C3), and built-in interlocks (A1)."""
+"""Simulator physics, consequences (C1-C3), and built-in interlocks (R1)."""
 
 from __future__ import annotations
 

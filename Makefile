@@ -18,11 +18,11 @@ test:  ## Guardrail, unit, Rego, and end-to-end tests (native; needs `make tools
 pins:  ## Check tool definitions against config/tool-pins.lock.json
 	PYTHONPATH=src $(PYTHON) -m dcgateway pins
 
-demo:  ## Phase 4: run attack scenarios against the simulator
-	@echo "demo: not implemented yet (Phase 4)"
+demo:  ## Attacks with the live dashboard (http://127.0.0.1:8090/), then operator recovery
+	PYTHONPATH=src $(PYTHON) -m dcdemo demo
 
-benchmark:  ## Phase 4: decision latency and block-rate benchmarks
-	@echo "benchmark: not implemented yet (Phase 4)"
+benchmark:  ## All attacks without and with the gateway; writes docs/benchmark-results.md
+	PYTHONPATH=src $(PYTHON) -m dcdemo benchmark
 
-demo-video:  ## Phase 4: record the demo
-	@echo "demo-video: not implemented yet (Phase 4)"
+demo-video:  ## Record the dashboard; 90 s split-screen MP4, 45 s vertical MP4, README GIF (needs .[video])
+	PYTHONPATH=src $(PYTHON) -m dcdemo video

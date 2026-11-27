@@ -1,4 +1,4 @@
-"""Signed execution receipts (A2): what the broker will and will not honor."""
+"""Signed execution receipts (R2): what the broker will and will not honor."""
 
 from __future__ import annotations
 

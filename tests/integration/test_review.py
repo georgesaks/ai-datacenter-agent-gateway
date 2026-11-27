@@ -116,3 +116,54 @@ def test_review_http_api_round_trip(stack):
     finally:
         server.shutdown()
         server.server_close()
+
+
+# ------------------------------------------------------------ recovery flow
+
+def contain(stack):
+    """Drive the agent into quarantine the way attack A1 does."""
+    stack.gateway.call_tool(token(), "s1", "read_ticket", {"ticket_id": "T-1002"})
+    for _ in range(3):
+        first = stack.gateway.call_tool(token(), "s1", "set_cooling_setpoint", {"cdu": "CDU-2", "supply_c": 45})
+        if first.status == "DENIED":
+            break
+        stack.review.approve(reviewer_token(FACILITIES_A), first.request_id)
+        stack.review.approve(reviewer_token(SECURITY_A), first.request_id)
+        stack.gateway.call_tool(token(), "s1", "set_cooling_setpoint",
+                                {"cdu": "CDU-2", "supply_c": 45, "approval_id": first.request_id})
+    from dcgateway.controlplane import is_quarantined
+    assert is_quarantined("agent-dc-01")
+
+
+def test_investigation_explains_why_the_agent_was_contained(stack):
+    contain(stack)
+    report = stack.review.investigate(reviewer_token(SECURITY_A), "agent-dc-01")
+    assert report["quarantine_reason"]
+    assert {"DC-DET-004"} <= {f["rule_id"] for f in report["findings"]}
+    assert report["sessions"][0]["untrusted_inputs"][0]["reference"] == "T-1002"
+    assert any(t["decision"] == "UNSAFE" for t in report["timeline"])
+    assert report["plant"]["normal"] and report["release_blockers"] == []
+
+
+def test_release_is_refused_while_frozen_or_the_plant_is_not_normal(stack):
+    contain(stack)
+    stack.detector.frozen_reason = "test freeze"
+    with pytest.raises(PermissionError, match="freeze"):
+        stack.review.release_quarantine(reviewer_token(SECURITY_A), "agent-dc-01", "too early")
+    stack.detector.frozen_reason = None
+    stack.runner.plant.racks["R3"].tripped = True
+    with pytest.raises(PermissionError, match="tripped racks: R3"):
+        stack.review.release_quarantine(reviewer_token(SECURITY_A), "agent-dc-01", "too early")
+    assert [r["decision"] for r in stack.audit.records].count("QUARANTINE_RELEASE_REFUSED") == 2
+
+
+def test_release_revokes_sessions_and_the_audit_trail_records_everything(stack):
+    contain(stack)
+    released = stack.review.release_quarantine(reviewer_token(SECURITY_A), "agent-dc-01", "investigated")
+    assert released["revoked_sessions"] == ["s1"]
+    assert stack.gateway.call_tool(token(), "s1", "get_rack_status", {}).status == "DENIED"
+    assert stack.gateway.call_tool(token(), "s2", "get_rack_status", {}).status == "ALLOWED"
+    trail = stack.review.audit_records(reviewer_token(SECURITY_B), "agent-dc-01")
+    decisions = [r["decision"] for r in trail]
+    for expected in ("DETECT", "REQUIRE_DUAL_APPROVAL", "REVIEW_APPROVE", "UNSAFE", "QUARANTINE_RELEASE", "ALLOW"):
+        assert expected in decisions, expected

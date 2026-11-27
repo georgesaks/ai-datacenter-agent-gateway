@@ -96,10 +96,27 @@ def test_plant_and_safety_networks_are_internal(compose):
         assert compose["networks"][network].get("internal") is True, f"{network} network must have no egress"
 
 
-def test_simulator_is_only_on_the_plant_network(compose):
+def test_simulator_is_only_on_the_plant_and_telemetry_networks(compose):
     simulator = compose["services"]["simulator"]
-    assert simulator["networks"] == ["plant"]
+    assert set(simulator["networks"]) == {"plant", "telemetry"}
     assert "ports" not in simulator, "simulator must not publish ports to the host"
+
+
+def test_external_world_only_sees_read_only_telemetry(compose):
+    services = compose["services"]
+    assert set(services["world"]["networks"]) == {"edge", "telemetry"}
+    assert compose["networks"]["telemetry"].get("internal") is True
+    on_telemetry = {name for name, svc in services.items() if "telemetry" in svc.get("networks", [])}
+    assert on_telemetry == {"simulator", "world"}
+    assert "DCSIM_COMMAND_TOKEN" not in str(services["world"]), "the external world must not hold the command token"
+
+
+def test_simulator_commands_require_a_token_only_the_broker_holds(compose):
+    services = compose["services"]
+    assert ":?" in services["simulator"]["environment"]["DCSIM_COMMAND_TOKEN"], "token must be mandatory"
+    assert services["broker"]["environment"]["DCBROKER_SIMULATOR_TOKEN"] ==         services["simulator"]["environment"]["DCSIM_COMMAND_TOKEN"]
+    holders = {name for name, svc in services.items() if "DCSIM_COMMAND_TOKEN" in str(svc.get("environment", {}))}
+    assert holders == {"simulator", "broker"}
 
 
 def test_safety_engine_is_isolated_from_agent_edge(compose):

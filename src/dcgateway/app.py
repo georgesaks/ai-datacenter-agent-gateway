@@ -9,6 +9,9 @@ Modes, chosen by environment:
   the broker container). The gateway then has no route to the plant or the
   safety engine at all; DCGW_RECEIPT_KEY is required.
 * DCGW_SIMULATOR_URL (in-process broker only): the plant is `python -m dcsim`.
+* DCGW_WORLD_URL: tickets, the vendor feed, and the vendor's MCP server come
+  from the external-world process (`python -m dcworld`) instead of in-process
+  stand-ins.
 """
 
 from __future__ import annotations
@@ -32,6 +35,7 @@ from dcgateway.review import ReviewService
 from dcgateway.telemetry.audit import AuditLog
 from dcgateway.telemetry.detections import Detector
 from dcgateway.third_party import VendorToolServer
+from dcgateway.world_client import RemoteMcpToolServer, RemoteTicketStore, RemoteVendorFeed
 from dcgateway.tools import FirstPartyServer
 from dcsim.external import TicketStore, VendorFeed
 from dcsim.plant import Plant
@@ -43,9 +47,9 @@ class Stack:
     gateway: Gateway
     broker: BrokerPort
     runner: PlantRunner | None
-    tickets: TicketStore
-    vendor_feed: VendorFeed
-    vendor_server: VendorToolServer
+    tickets: TicketStore | RemoteTicketStore
+    vendor_feed: VendorFeed | RemoteVendorFeed
+    vendor_server: VendorToolServer | RemoteMcpToolServer
     approvals: ApprovalDesk
     review: ReviewService
     audit: AuditLog
@@ -82,7 +86,7 @@ def build_stack(*, signing_secret: str | None, reviewer_secret: str | None = Non
     else:
         simulator_url = os.environ.get("DCGW_SIMULATOR_URL")
         if simulator_url and plant is None:
-            port: PlantPort = HttpPlant(simulator_url)
+            port: PlantPort = HttpPlant(simulator_url, command_token=os.environ.get("DCGW_SIMULATOR_TOKEN") or None)
         else:
             runner = PlantRunner(plant or Plant())
             port = InProcessPlant(runner)
@@ -92,8 +96,14 @@ def build_stack(*, signing_secret: str | None, reviewer_secret: str | None = Non
         broker = Broker(port, safety, ReceiptVerifier(receipt_key.public_key()))
         feed = VendorFeed(runner.plant) if runner else VendorFeed(reader=_remote_mirror(broker))
 
-    tickets = TicketStore()
-    vendor_server = VendorToolServer(feed)
+    world_url = os.environ.get("DCGW_WORLD_URL")
+    if world_url:
+        tickets: TicketStore | RemoteTicketStore = RemoteTicketStore(world_url)
+        feed = RemoteVendorFeed(world_url)
+        vendor_server: VendorToolServer | RemoteMcpToolServer = RemoteMcpToolServer(world_url.rstrip("/") + "/mcp/")
+    else:
+        tickets = TicketStore()
+        vendor_server = VendorToolServer(feed)
     registry = ToolRegistry(load_pins(pins_path))
     registry.add_server(FirstPartyServer(broker, tickets, feed))
     registry.add_server(vendor_server)

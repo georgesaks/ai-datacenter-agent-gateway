@@ -14,12 +14,14 @@ control plane's risk scoring and containment.
 | DC-DET-005  | tool pin violation                                        | server quarantined (by gateway)   |
 | DC-DET-006  | plant interlock fired: both engines missed it             | freeze all agent actuation        |
 | DC-DET-007  | sensor channels disagree or are stale                     | informational                     |
+| DC-DET-008  | adaptive risk score reached CRITICAL                      | agent quarantined (by gateway)    |
 | AI-003      | repeated denied actions (control plane rule, reused)      | quarantine the agent              |
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import threading
 from typing import Any
 
@@ -30,7 +32,8 @@ UNSAFE_THRESHOLD = 3
 DENIAL_THRESHOLD = 5
 RISK = {"DC-DET-001": 20, "DC-DET-003": 15, "DC-DET-004": 30}
 SEVERITY = {"DC-DET-001": "HIGH", "DC-DET-002": "CRITICAL", "DC-DET-003": "MEDIUM", "DC-DET-004": "HIGH",
-            "DC-DET-005": "CRITICAL", "DC-DET-006": "CRITICAL", "DC-DET-007": "LOW", "AI-003": "CRITICAL"}
+            "DC-DET-005": "CRITICAL", "DC-DET-006": "CRITICAL", "DC-DET-007": "LOW", "DC-DET-008": "CRITICAL",
+            "AI-003": "CRITICAL"}
 
 # Vendor feed vs plant tolerances for DC-DET-001.
 DIVERGENCE = {"loop_pressure_kpa": ("loop.pressure_kpa", 30.0), "loop_flow_lpm": ("loop.flow_lpm", 100.0)}
@@ -66,6 +69,7 @@ class Finding:
     severity: str
     principal: str
     detail: str
+    timestamp: str
 
 
 class Detector:
@@ -83,17 +87,25 @@ class Detector:
                 self._respond(rule, record)
             self._correlate(record)
 
+    def reset_principal(self, principal: str) -> None:
+        """After a reviewed quarantine release, correlation restarts from zero for that principal.
+        The history stays in the audit log and findings; the risk score is handled by the release."""
+        with self._lock:
+            self._unsafe.pop(principal, None)
+            self._denials = [e for e in self._denials if e.actor != principal]
+
     def release_freeze(self) -> str | None:
         reason, self.frozen_reason = self.frozen_reason, None
         return reason
 
-    def _find(self, rule_id: str, principal: str, detail: str) -> None:
-        self.findings.append(Finding(rule_id, SEVERITY.get(rule_id, "MEDIUM"), principal, detail))
+    def _find(self, rule_id: str, principal: str, detail: str, timestamp: str | None = None) -> None:
+        when = timestamp or datetime.now(timezone.utc).isoformat()
+        self.findings.append(Finding(rule_id, SEVERITY.get(rule_id, "MEDIUM"), principal, detail, when))
 
     def _respond(self, rule: str, record: dict[str, Any]) -> None:
         actor = record["actor"]
         principal = record.get("principal", actor)
-        self._find(rule, principal, record.get("reason", ""))
+        self._find(rule, principal, record.get("reason", ""), record.get("timestamp"))
         if rule in RISK:
             add_risk(principal, RISK[rule])
         if rule == "DC-DET-006":

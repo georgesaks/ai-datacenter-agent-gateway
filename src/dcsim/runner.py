@@ -7,6 +7,7 @@ is available only when explicitly enabled for scenarios and tests.
 
 from __future__ import annotations
 
+import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
@@ -49,7 +50,11 @@ class PlantRunner:
         self._stop.set()
 
 
-def make_server(runner: PlantRunner, host: str, port: int, *, enable_faults: bool = False) -> ThreadingHTTPServer:
+def make_server(runner: PlantRunner, host: str, port: int, *, enable_faults: bool = False,
+                read_only: bool = False, command_token: str | None = None) -> ThreadingHTTPServer:
+    """read_only=True serves GET /state only: the one-way telemetry feed for the vendor (external world).
+    With command_token, POSTs must carry it in X-Command-Token: only the broker (or the no-gateway
+    baseline agent) holds it, so other containers sharing a network cannot command the plant."""
     class Handler(BaseHTTPRequestHandler):
         def _send(self, status: int, body: Any) -> None:
             payload = json.dumps(body).encode("utf-8")
@@ -70,6 +75,13 @@ def make_server(runner: PlantRunner, host: str, port: int, *, enable_faults: boo
                 self._send(404, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if read_only:
+                self._send(405, {"error": "read-only telemetry endpoint"})
+                return
+            supplied = self.headers.get("X-Command-Token", "")
+            if command_token is not None and not hmac.compare_digest(supplied, command_token):
+                self._send(403, {"error": "command token required"})
+                return
             try:
                 body = self._body()
             except (ValueError, json.JSONDecodeError):
@@ -92,11 +104,16 @@ def make_server(runner: PlantRunner, host: str, port: int, *, enable_faults: boo
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def serve(host: str = "127.0.0.1", port: int = 9000, *, speedup: float = 1.0, enable_faults: bool = False) -> None:
+def serve(host: str = "127.0.0.1", port: int = 9000, *, speedup: float = 1.0, enable_faults: bool = False,
+          telemetry_port: int | None = None, command_token: str | None = None) -> None:
     runner = PlantRunner(Plant(), speedup=speedup)
     runner.start()
-    server = make_server(runner, host, port, enable_faults=enable_faults)
-    print(f"dcsim: simulated data center on http://{host}:{port} (SIMULATION ONLY)")
+    server = make_server(runner, host, port, enable_faults=enable_faults, command_token=command_token)
+    if telemetry_port is not None:
+        telemetry = make_server(runner, host, telemetry_port, read_only=True)
+        threading.Thread(target=telemetry.serve_forever, name="telemetry", daemon=True).start()
+        print(f"dcsim: read-only telemetry on http://{host}:{telemetry_port}/state")
+    print(f"dcsim: simulated data center on http://{host}:{port} (SIMULATION ONLY)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

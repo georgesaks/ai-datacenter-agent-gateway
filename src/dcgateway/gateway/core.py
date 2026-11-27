@@ -87,6 +87,7 @@ class Gateway:
         self.audit.subscribe(self.detector.observe)
         self.sessions: dict[str, Session] = {}
         self._session_actor: dict[str, str] = {}
+        self._revoked_sessions: set[str] = set()
         self._sensor_alerts: set[tuple[str, str]] = set()
 
     # ----------------------------------------------------------- helpers
@@ -116,10 +117,22 @@ class Gateway:
         return identity.actor, identity.role
 
     def _session(self, session_id: str, actor: str) -> Session | None:
+        if session_id in self._revoked_sessions:
+            return None
         bound = self._session_actor.setdefault(session_id, actor)
         if bound != actor:
             return None
         return self.sessions.setdefault(session_id, Session(session_id))
+
+    def sessions_for(self, actor: str) -> list[Session]:
+        return [self.sessions[sid] for sid, who in self._session_actor.items()
+                if who == actor and sid in self.sessions and sid not in self._revoked_sessions]
+
+    def revoke_sessions(self, actor: str) -> list[str]:
+        """End every session of an agent (on quarantine release): it must start a fresh session."""
+        revoked = [s.session_id for s in self.sessions_for(actor)]
+        self._revoked_sessions.update(revoked)
+        return revoked
 
     def _handle_pin_mismatch(self, who: tuple[str, str], exc: PinMismatch, session: Session | None) -> None:
         principal = server_principal(exc.server)
@@ -192,7 +205,8 @@ class Gateway:
         actor, role = who
         session = self._session(session_id, actor)
         if session is None:
-            return self._deny(who, tool_id, "session is bound to a different identity", "identity")
+            return self._deny(who, tool_id, "session is revoked or bound to a different identity; open a new session",
+                              "identity")
 
         # 2. quarantine and risk
         if is_quarantined(actor):
@@ -203,7 +217,7 @@ class Gateway:
         if risk.level == "CRITICAL":
             quarantine_actor(actor, reason=f"adaptive risk score {risk.score} reached CRITICAL")
             return self._deny(who, tool_id, f"adaptive risk CRITICAL ({risk.score}); agent quarantined",
-                              "containment", session)
+                              "containment", session, detection="DC-DET-008")
 
         # 3. registry and pin
         server_id = tool_id.split("/", 1)[0]
@@ -248,7 +262,7 @@ class Gateway:
                 return self._deny(who, tool_id, "actuator classified READ_ONLY; refusing", "authorization", session)
             try:
                 output = server.call_tool(spec.name, arguments)
-            except (KeyError, ValueError) as exc:
+            except (KeyError, ValueError, RegistryError) as exc:
                 return self._deny(who, tool_id, f"tool call failed: {exc!r}", "execution", session)
             session.observe(output.provenance, output.content)
             self._audit(who, tool_id, "ALLOW", f"{decision.reason}; class READ_ONLY", "execution", session,

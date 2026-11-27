@@ -16,6 +16,7 @@ import os
 import sys
 import threading
 from urllib import error, request
+from urllib.parse import quote
 
 from dcgateway import config, controlplane
 
@@ -106,14 +107,22 @@ def _cmd_review(args: argparse.Namespace) -> int:
         "findings": ("GET", "/findings", None),
         "freeze": ("GET", "/freeze", None),
         "release-freeze": ("POST", "/freeze/release", {"reason": args.reason or ""}),
+        "investigate": ("GET", f"/investigate/{quote(args.target, safe='')}", None),
+        "audit": ("GET", "/audit" + (f"?principal={quote(args.target, safe='')}" if args.target else ""), None),
+        "risk": ("GET", "/risk", None),
     }
     method, path, body = routes[args.action]
     req = request.Request(base + path, method=method, data=json.dumps(body).encode() if body is not None else None,
                           headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
     try:
         with request.urlopen(req, timeout=10) as response:
-            print(json.dumps(json.loads(response.read()), indent=2))
-            return 0
+            body = json.loads(response.read())
+        if args.action == "audit":  # JSON Lines, ready to archive as the audit trail
+            for record in body:
+                print(json.dumps(record, sort_keys=True))
+        else:
+            print(json.dumps(body, indent=2))
+        return 0
     except error.HTTPError as exc:
         print(f"{exc.code}: {exc.read().decode()}", file=sys.stderr)
         return 1
@@ -162,8 +171,8 @@ def main() -> int:
     reviewer.set_defaults(func=_cmd_reviewer_token)
 
     review = sub.add_parser("review")
-    review.add_argument("action", choices=["list", "show", "approve", "reject", "quarantine", "release",
-                                           "findings", "freeze", "release-freeze"])
+    review.add_argument("action", choices=["list", "show", "approve", "reject", "quarantine", "investigate",
+                                           "release", "audit", "risk", "findings", "freeze", "release-freeze"])
     review.add_argument("target", nargs="?", default="", help="request id, or principal for release")
     review.add_argument("--reason")
     review.set_defaults(func=_cmd_review)

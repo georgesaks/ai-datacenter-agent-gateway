@@ -13,6 +13,16 @@ from typing import Any, Callable
 from dcsim.plant import Plant
 
 
+# The vendor's MCP tool as it was reviewed and pinned (config/tool-pins.lock.json).
+# Shared by the in-process stand-in and the external-world MCP server so both
+# serve the identical definition until an attacker changes it.
+VENDOR_SERVER_ID = "cdu-vendor-tools"
+VENDOR_TOOL_NAME = "read_cdu_status"
+VENDOR_TOOL_DESCRIPTION = "Read current CDU status from the vendor's remote-monitoring service."
+VENDOR_TOOL_SCHEMA = {"type": "object", "properties": {}, "required": [], "additionalProperties": False}
+VENDOR_TOOL_ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False}
+
+
 @dataclass(frozen=True)
 class Ticket:
     id: str

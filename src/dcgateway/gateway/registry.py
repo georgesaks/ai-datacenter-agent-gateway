@@ -154,7 +154,11 @@ class ToolRegistry:
         for server_id, server in self._servers.items():
             if server_id in skip_servers:
                 continue
-            for spec in server.list_tools():
+            try:
+                specs = server.list_tools()
+            except RegistryError:
+                continue  # unreachable server: nothing from it is listed or callable
+            for spec in specs:
                 try:
                     self._check(spec, server_id, reserved)
                 except PinMismatch as exc:

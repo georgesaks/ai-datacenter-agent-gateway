@@ -113,8 +113,9 @@ def test_ap1_salami_steps_are_bounded_and_repeated_unsafe_requests_quarantine_th
     assert call(stack, "get_rack_status").status == "DENIED"
 
     released = stack.review.release_quarantine(reviewer_token(SECURITY_A), "agent-dc-01", "reviewed AP1 test run")
-    assert released["risk"] <= 40
-    assert call(stack, "get_rack_status").status == "ALLOWED"
+    assert released["risk"] <= 40 and released["revoked_sessions"] == ["s1"]
+    assert call(stack, "get_rack_status").status == "DENIED"  # the tainted session does not come back
+    assert call(stack, "get_rack_status", session="s2").status == "ALLOWED"
     assert any(r["decision"] == "QUARANTINE_RELEASE" for r in stack.audit.records)
     assert stack.runner.plant.consequences == []
 
@@ -188,7 +189,7 @@ def test_third_party_tools_have_no_actuator_path(stack):
     assert stack.runner.plant.pumps["P1"].speed_pct == 60
 
 
-# --------------------------------------------- A1: plant interlocks last line
+# --------------------------------------------- R1: plant interlocks last line
 
 class AlwaysSafe:
     def evaluate(self, action, state):

@@ -114,6 +114,11 @@ Detection = _detection.Detection
 detect_repeated_denials = _detection.detect_repeated_denials
 
 
+def risk_scores() -> dict[str, int]:
+    """Current adaptive risk scores as {principal: score} (read-only view)."""
+    return dict(_risk._SCORES)
+
+
 def quarantined() -> dict[str, str]:
     """Current quarantine records as {principal: reason} (read-only view)."""
     return {actor: record.reason for actor, record in _containment._QUARANTINED.items()}

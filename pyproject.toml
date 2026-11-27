@@ -15,9 +15,15 @@ dependencies = ["mcp>=1.29,<2", "jsonschema>=4.26,<5", "cryptography>=44,<51"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "pyyaml>=6,<7"]
+# Only for `make demo-video`: ~78 MB of wheels, plus `python -m playwright install --only-shell chromium`
+# (~124 MB download, ~290 MB on disk).
+video = ["playwright==1.65.2", "imageio-ffmpeg==0.8.1"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+dcdemo = ["static/*.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

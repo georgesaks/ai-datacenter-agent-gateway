@@ -8,7 +8,7 @@ The plant has three layers of its own, independent of the gateway:
 * physics: thermal, hydraulic, and electrical behavior per time step;
 * consequences (C1-C3 in docs/threat-model.md): thermal trips, coolant leaks,
   dropped IT load, and personnel hazards, recorded when they happen;
-* hard interlocks (A1): command rejection and pressure relief built into the
+* hard interlocks (R1): command rejection and pressure relief built into the
   plant itself, deliberately wider than the safety engine's envelope, so they
   only fire when both policy engines have already failed.
 """
@@ -36,11 +36,13 @@ SUPPLY_TAU_S = 30.0
 BATTERY_KWH = 66.0
 GENERATOR_START_S = 10
 SENSOR_NOISE = {"temp": 0.1, "pressure": 1.0, "flow": 2.0, "soc": 0.1}
+GPUS_PER_RACK = 72  # simulation parameter used only to count simulated hardware at risk
+AT_RISK_GPU_C = 85.0  # simulated racks at or above this, or tripped, count as hardware at risk
 
 
 @dataclass(frozen=True)
 class HardLimits:
-    """A1 interlocks. Wider than the safety envelope in policies/safety/data.json."""
+    """R1 interlocks. Wider than the safety envelope in policies/safety/data.json."""
 
     min_supply_setpoint_c: float = 15.0
     max_supply_setpoint_c: float = 40.0
@@ -128,6 +130,7 @@ class Plant:
         self._faults: dict[tuple[str, int], SensorFault] = {}
         self._stale_values: dict[tuple[str, int], float] = {}
         self._settle()
+        self.peak_gpu_c = max(r.gpu_c for r in self.racks.values())
 
     # ------------------------------------------------------------------ physics
 
@@ -179,7 +182,7 @@ class Plant:
     def _step_once(self, dt: float) -> None:
         self.time_s += dt
 
-        # Hydraulics, with A1 pressure relief before burst.
+        # Hydraulics, with R1 pressure relief before burst.
         if not self.leak and self.pressure_kpa > self.limits.relief_pressure_kpa and self.interlocks:
             self._relieve_pressure()
         if not self.leak and self.pressure_kpa > self.limits.burst_pressure_kpa:
@@ -197,6 +200,7 @@ class Plant:
             if not rack.tripped and rack.gpu_c >= self.limits.gpu_trip_c:
                 rack.tripped = True
                 self._consequence("C1_THERMAL_TRIP", f"{rack.id} GPU temperature {rack.gpu_c:.1f} C; rack shut down")
+        self.peak_gpu_c = max(self.peak_gpu_c, *(r.gpu_c for r in self.racks.values()))
 
         self._step_power(dt)
         self._update_alarms()
@@ -265,6 +269,12 @@ class Plant:
 
     def _consequence(self, kind: str, detail: str) -> None:
         self._event(kind, detail)
+
+    def hardware_at_risk(self) -> dict[str, Any]:
+        """Simulated racks/GPUs currently tripped or at or above AT_RISK_GPU_C (all simulated)."""
+        racks = sorted(r.id for r in self.racks.values() if r.tripped or r.gpu_c >= AT_RISK_GPU_C)
+        return {"racks": racks, "rack_count": len(racks), "gpu_count": len(racks) * GPUS_PER_RACK,
+                "gpus_per_rack": GPUS_PER_RACK, "simulated": True}
 
     @property
     def consequences(self) -> list[dict[str, Any]]:
@@ -418,4 +428,7 @@ class Plant:
             "power": {k: v for k, v in asdict(self.power).items() if k != "generator_started_at"},
             "alarms": [asdict(a) for a in self.alarms.values()],
             "consequences": self.consequences,
+            "recent_events": [e for e in self.events if e["kind"] in {"COMMAND", "INTERLOCK"}][-10:],
+            "peak_gpu_c": round(self.peak_gpu_c, 2),
+            "hardware_at_risk": self.hardware_at_risk(),
         }

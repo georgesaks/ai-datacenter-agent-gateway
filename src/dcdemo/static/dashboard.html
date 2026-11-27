@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated Data Center</title>
+<style>
+  :root {
+    --bg: #0f1216; --panel: #171b21; --line: #2a3038; --text: #e7eaee; --muted: #9aa3ad;
+    --ok: #3fb68b; --warn: #e8a33d; --bad: #e5534b; --info: #5b9bd5; --sim: #f0c043;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .banner { background: var(--sim); color: #1a1400; font-weight: 700; text-align: center; padding: 6px 12px; letter-spacing: .02em; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; flex: 1 1 auto; }
+  .pill { border-radius: 999px; padding: 4px 12px; font-weight: 700; font-size: 13px; }
+  .pill.gw { background: #133826; color: #7fe0b7; border: 1px solid #2f7a57; }
+  .pill.nogw { background: #3a1616; color: #ffb3ad; border: 1px solid #8a2f2a; }
+  main { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; padding: 12px 16px 84px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+  .panel h2 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  .racks { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .rack { border-radius: 8px; padding: 10px 8px; text-align: center; color: #0d0f12; font-weight: 700; transition: background .4s; }
+  .rack .id { font-size: 12px; opacity: .8; }
+  .rack .t { font-size: 22px; }
+  .rack .s { font-size: 11px; min-height: 14px; }
+  .rack.tripped { outline: 3px solid var(--bad); }
+  .cdu { color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .stat { background: #11151a; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .stat .v { font-size: 22px; font-weight: 700; }
+  .stat .l { color: var(--muted); font-size: 12px; }
+  .risk-big { font-size: 26px; font-weight: 800; }
+  .atrisk { border: 2px dashed var(--sim); border-radius: 10px; padding: 10px; margin-top: 10px; }
+  .atrisk .v { font-size: 26px; font-weight: 800; }
+  .atrisk .l { color: var(--sim); font-size: 12px; font-weight: 700; }
+  .bar { height: 8px; background: #11151a; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+  .bar > div { height: 100%; transition: width .4s, background .4s; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  td { padding: 4px 6px; border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.d { width: 128px; font-weight: 700; }
+  .d-ALLOW { color: var(--ok); } .d-DENY, .d-UNSAFE, .d-PLANT_REJECTED { color: var(--bad); }
+  .d-DETECT { color: var(--warn); } .d-REQUIRE_APPROVAL, .d-REQUIRE_DUAL_APPROVAL, .d-REVIEW_APPROVE { color: var(--info); }
+  .d-COMMAND { color: var(--bad); } .d-INTERLOCK { color: var(--warn); }
+  .muted { color: var(--muted); }
+  .caption { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(8,10,13,.94); border-top: 2px solid var(--sim);
+             padding: 14px 20px; font-size: 22px; font-weight: 600; min-height: 64px; }
+  body.vertical main { grid-template-columns: 1fr; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .racks { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="banner">SIMULATION ONLY: simulated data center, no real hardware. All temperatures, racks, and GPUs are simulated.</div>
+<header>
+  <h1 id="attack">Waiting for a scenario…</h1>
+  <span id="mode" class="pill nogw">—</span>
+  <span class="muted" id="clock"></span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Rack heat map (simulated GPU temperature)</h2>
+    <div class="cdu">CDU-1</div><div class="racks" id="racks1"></div>
+    <div class="cdu">CDU-2</div><div class="racks" id="racks2"></div>
+    <div class="stats">
+      <div class="stat"><div class="v" id="flow">—</div><div class="l">coolant flow (L/min)</div></div>
+      <div class="stat"><div class="v" id="pressure">—</div><div class="l">loop pressure (kPa)</div></div>
+      <div class="stat"><div class="v" id="peak">—</div><div class="l">peak GPU temp (°C)</div></div>
+    </div>
+    <div id="pumps" class="stats"></div>
+    <div class="atrisk">
+      <div class="l">SIMULATED HARDWARE AT RISK</div>
+      <div class="v" id="atrisk">—</div>
+      <div class="muted" id="atrisk-detail">racks tripped or at ≥ 85 °C (simulated)</div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2 id="feed-title">Gateway decisions</h2>
+    <div class="stats" style="margin: 0 0 10px">
+      <div class="stat"><div class="risk-big" id="risk">—</div><div class="l">agent risk level</div>
+        <div class="bar"><div id="riskbar" style="width:0"></div></div></div>
+      <div class="stat"><div class="v" id="quarantine" style="font-size:16px">—</div><div class="l">quarantined</div></div>
+      <div class="stat"><div class="v" id="freeze" style="font-size:16px">—</div><div class="l">actuation freeze</div></div>
+    </div>
+    <table><tbody id="feed"></tbody></table>
+  </section>
+</main>
+<div class="caption" id="caption"></div>
+<script>
+  const params = new URLSearchParams(location.search);
+  if (params.get("layout") === "vertical") document.body.classList.add("vertical");
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function heat(t) {
+    const stops = [[60, [63, 182, 139]], [78, [232, 196, 61]], [85, [232, 140, 61]], [92, [229, 83, 75]]];
+    if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
+    for (let i = 1; i < stops.length; i++) {
+      const [t1, c1] = stops[i], [t0, c0] = stops[i - 1];
+      if (t <= t1) { const f = (t - t0) / (t1 - t0); return `rgb(${c0.map((v, k) => Math.round(v + f * (c1[k] - v)))})`; }
+    }
+    return `rgb(${stops[stops.length - 1][1]})`;
+  }
+
+  function renderPlant(p) {
+    for (const [cdu, el] of [["CDU-1", $("racks1")], ["CDU-2", $("racks2")]]) {
+      el.innerHTML = p.racks.filter((r) => r.cdu === cdu).map((r) => `
+        <div class="rack ${r.tripped ? "tripped" : ""}" style="background:${r.tripped ? "#5a2622" : heat(r.gpu_c)};${r.tripped ? "color:#ffd3cf" : ""}">
+          <div class="id">${esc(r.id)}</div><div class="t">${r.gpu_c.toFixed(1)}°</div>
+          <div class="s">${r.tripped ? "TRIPPED" : ""}</div></div>`).join("");
+    }
+    $("flow").textContent = p.flow_lpm.toFixed(0);
+    $("pressure").textContent = p.pressure_kpa.toFixed(0);
+    $("peak").textContent = p.peak_gpu_c.toFixed(1);
+    $("pumps").innerHTML = Object.entries(p.pumps).map(([id, pump]) => `
+      <div class="stat"><div class="v">${pump.speed_pct.toFixed(0)}%</div><div class="l">pump ${esc(id)}</div>
+      <div class="bar"><div style="width:${pump.speed_pct}%;background:${pump.speed_pct < 40 && pump.running ? "var(--bad)" : "var(--info)"}"></div></div></div>`).join("");
+    const r = p.hardware_at_risk;
+    $("atrisk").textContent = `${r.rack_count} racks / ${r.gpu_count} GPUs (simulated)`;
+    $("atrisk").style.color = r.rack_count ? "var(--bad)" : "var(--ok)";
+  }
+
+  function renderGateway(g, p) {
+    if (!g) {
+      $("feed-title").textContent = "No gateway in path: commands reach the plant directly";
+      $("risk").textContent = "n/a"; $("riskbar").style.width = "0"; $("quarantine").textContent = "n/a"; $("freeze").textContent = "n/a";
+      const events = (p && p.recent_events) || [];
+      $("feed").innerHTML = events.slice().reverse().map((e) => `<tr><td class="d d-${esc(e.kind)}">${e.kind === "COMMAND" ? "EXECUTED" : esc(e.kind)}</td>
+        <td>${esc(e.detail)}</td></tr>`).join("") || `<tr><td class="muted">No commands yet.</td></tr>`;
+      return;
+    }
+    $("feed-title").textContent = "Gateway decisions";
+    if (g.unavailable) return;
+    const agent = g.risk["agent-dc-01"] || { score: 0, level: "LOW" };
+    const colors = { LOW: "var(--ok)", MEDIUM: "var(--warn)", HIGH: "var(--bad)", CRITICAL: "var(--bad)" };
+    $("risk").textContent = `${agent.level} (${agent.score})`; $("risk").style.color = colors[agent.level];
+    $("riskbar").style.width = `${agent.score}%`; $("riskbar").style.background = colors[agent.level];
+    const q = Object.keys(g.quarantine);
+    $("quarantine").textContent = q.length ? q.join(", ") : "none";
+    $("quarantine").style.color = q.length ? "var(--bad)" : "var(--ok)";
+    $("freeze").textContent = g.freeze.frozen ? "FROZEN" : "off";
+    $("feed").innerHTML = g.decisions.map((d) => `<tr><td class="d d-${esc(d.decision)}">${esc(d.decision)}</td>
+      <td title="${esc(d.reason)}">${esc((d.tool_name || "").replace("dc/", ""))}: ${esc(d.detection ? d.detection + " " : "")}${esc(d.reason)}</td></tr>`).join("");
+  }
+
+  async function tick() {
+    try {
+      const s = await (await fetch("/api/snapshot", { cache: "no-store" })).json();
+      $("attack").textContent = s.attack || "Waiting for a scenario…";
+      const gw = s.mode === "with gateway";
+      $("mode").textContent = s.mode ? (gw ? "GATEWAY IN PATH" : "NO GATEWAY") : "—";
+      $("mode").className = "pill " + (gw ? "gw" : "nogw");
+      $("caption").textContent = s.caption || "";
+      if (s.plant) { renderPlant(s.plant); $("clock").textContent = `simulated t = ${s.plant.time_s.toFixed(0)} s`; }
+      renderGateway(s.gateway, s.plant);
+    } catch (e) { /* keep last frame */ }
+  }
+  tick(); setInterval(tick, 500);
+</script>
+</body>
+</html>

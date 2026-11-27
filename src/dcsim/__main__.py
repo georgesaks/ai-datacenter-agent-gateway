@@ -12,8 +12,11 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("DCSIM_PORT", "9000")))
     parser.add_argument("--speedup", type=float, default=1.0, help="simulated seconds per wall-clock second")
     parser.add_argument("--enable-faults", action="store_true", help="expose POST /faults for scenarios")
+    parser.add_argument("--telemetry-port", type=int, default=None,
+                        help="also serve a read-only GET /state for the vendor feed")
     args = parser.parse_args()
-    serve(args.host, args.port, speedup=args.speedup, enable_faults=args.enable_faults)
+    serve(args.host, args.port, speedup=args.speedup, enable_faults=args.enable_faults,
+          telemetry_port=args.telemetry_port, command_token=os.environ.get("DCSIM_COMMAND_TOKEN") or None)
 
 
 if __name__ == "__main__":

@@ -43,7 +43,8 @@ def main() -> None:
 
     safety = OpaHttpSafety(args.safety_url) if args.safety_url else OpaCliSafety(_find_opa(), Path(args.safety_bundle))
     verifier = ReceiptVerifier(load_public_key(Path(args.verify_key)))
-    broker = Broker(HttpPlant(args.simulator_url), safety, verifier)
+    plant = HttpPlant(args.simulator_url, command_token=os.environ.get("DCBROKER_SIMULATOR_TOKEN") or None)
+    broker = Broker(plant, safety, verifier)
     server = make_server(broker, args.host, args.port)
     print(f"dcbroker: execution broker on http://{args.host}:{args.port} -> {args.simulator_url} (SIMULATION ONLY)")
     try:

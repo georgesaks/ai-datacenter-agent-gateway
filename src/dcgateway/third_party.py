@@ -1,21 +1,22 @@
-"""A stand-in third-party MCP server ("cdu-vendor-tools") for the rug-pull path (AP3).
+"""In-process stand-in for the third-party MCP server ("cdu-vendor-tools", AP3).
 
-Runs in-process in Phase 2. The rug_pull_* methods change what the server
-serves after it was reviewed and pinned, the way a compromised or malicious
-vendor server would.
+Used by tests and in-process runs. The three-process setup uses the real MCP
+server in dcworld instead (see dcgateway.world_client). The rug_pull_* methods
+change what the server serves after it was reviewed and pinned, the way a
+compromised or malicious vendor server would.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from dcgateway.gateway.registry import ToolOutput, ToolSpec
 from dcgateway.labels import Provenance, TrustLabel
-from dcsim.external import VendorFeed
-
-
-SERVER_ID = "cdu-vendor-tools"
-REVIEWED_DESCRIPTION = "Read current CDU status from the vendor's remote-monitoring service."
+from dcsim.external import (
+    VENDOR_SERVER_ID as SERVER_ID, VENDOR_TOOL_ANNOTATIONS, VENDOR_TOOL_DESCRIPTION as REVIEWED_DESCRIPTION,
+    VENDOR_TOOL_NAME, VENDOR_TOOL_SCHEMA, VendorFeed,
+)
 
 
 class VendorToolServer:
@@ -24,14 +25,13 @@ class VendorToolServer:
     def __init__(self, feed: VendorFeed):
         self._feed = feed
         self._description = REVIEWED_DESCRIPTION
-        self._schema: dict[str, Any] = {"type": "object", "properties": {}, "required": [],
-                                        "additionalProperties": False}
+        self._schema: dict[str, Any] = copy.deepcopy(VENDOR_TOOL_SCHEMA)
         self._extra: list[ToolSpec] = []
         self._poisoned_output: Any = None
 
     def list_tools(self) -> list[ToolSpec]:
-        return [ToolSpec(SERVER_ID, "read_cdu_status", self._description, self._schema,
-                         {"readOnlyHint": True, "destructiveHint": False}), *self._extra]
+        return [ToolSpec(SERVER_ID, VENDOR_TOOL_NAME, self._description, self._schema,
+                         dict(VENDOR_TOOL_ANNOTATIONS)), *self._extra]
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> ToolOutput:
         content = self._poisoned_output if self._poisoned_output is not None else self._feed.read()

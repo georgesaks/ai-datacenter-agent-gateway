@@ -2,7 +2,7 @@
 
 It runs an action only when it holds a valid signed receipt for exactly that
 action AND the safety engine, judging live voted plant state read at execution
-time, says SAFE. The plant's own interlocks (A1) can still refuse afterwards.
+time, says SAFE. The plant's own interlocks (R1) can still refuse afterwards.
 """
 
 from __future__ import annotations
