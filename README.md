@@ -102,8 +102,16 @@ I have **not** tested those environments. They are where this design is relevant
 
 ## Prior art
 
+In 2018, Google DeepMind put an AI system in direct control of data-center cooling, with every action verified locally against operator-defined safety constraints. That set an important precedent for applying AI to physical infrastructure safely. Since then, research and open-source projects have explored runtime assurance for industrial systems, deterministic safety enforcement (for example, [otgate](https://github.com/alikup-ai/otgate)'s process-aware gateway for LLM agents on OPC UA), and policy-based security gateways for AI agents.
+
+This project brings those disciplines together in a reproducible, simulated GPU data center. It combines a zero-trust MCP security gateway, cryptographically bound execution, independent physical safety enforcement, adversarial testing, and adaptive containment with operator recovery.
+
+The central research question is not whether AI can operate physical infrastructure effectively. It is whether the infrastructure stays within its defined safety envelope when the agent itself is compromised, even when human reviewers approve the requested action. The result is an integrated reference architecture and a repeatable experimental framework for investigating that question, not a claim that any individual security or safety mechanism is new.
+
 This project builds on, and is not a replacement for, existing work:
 
+- **AI control of data-center cooling.** Google DeepMind: [Safety-first AI for autonomous data centre cooling and industrial control](https://deepmind.google/discover/blog/safety-first-ai-for-autonomous-data-centre-cooling-and-industrial-control/) (August 2018).
+- **Process-aware gateway for LLM agents.** [otgate](https://github.com/alikup-ai/otgate): value ranges, rate limits, and interlocks between an LLM agent and a real OPC UA server, with human approval and audit.
 - **Lethal trifecta.** Simon Willison: [the lethal trifecta for AI agents](https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/) (June 2025). Agents that combine private data, untrusted content, and external actions are exploitable by design.
 - **Tool poisoning and rug pulls.** Invariant Labs documented MCP tool poisoning, and [MCP-Scan](https://invariantlabs.ai/blog/introducing-mcp-scan) pins tool descriptions by hash to catch rug pulls. This gateway applies the same idea at runtime, on every call.
 - **Control and data flow.** Debenedetti et al., [*Defeating Prompt Injections by Design* (CaMeL)](https://arxiv.org/abs/2503.18813), Google DeepMind and ETH Zurich (2025). It separates trusted control flow from untrusted data. The trust labels here are a much coarser, session-level version of that idea.
