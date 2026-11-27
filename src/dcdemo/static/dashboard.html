@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #0f1216; --panel: #171b21; --line: #2a3038; --text: #e7eaee; --muted: #9aa3ad;
-    --ok: #3fb68b; --warn: #e8a33d; --bad: #e5534b; --info: #5b9bd5; --sim: #f0c043;
+    --ok: #3fb68b; --warn: #e8a33d; --bad: #e5534b; --info: #5b9bd5; --sim: #f0c043; --yellow: #e8d23d;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -25,7 +25,12 @@
   .rack .id { font-size: 12px; opacity: .8; }
   .rack .t { font-size: 22px; }
   .rack .s { font-size: 11px; min-height: 14px; }
-  .rack.tripped { outline: 3px solid var(--bad); }
+  .rack.normal { background: var(--ok); }
+  .rack.warning { background: var(--yellow); }
+  .rack.overheating { background: var(--bad); }
+  .rack.tripped { background: #5a2622; color: #ffd3cf; outline: 3px solid var(--bad); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); margin: -2px 0 4px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .cdu { color: var(--muted); font-size: 12px; margin: 6px 0 2px; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   .stat { background: #11151a; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
@@ -60,6 +65,12 @@
 <main>
   <section class="panel">
     <h2>Rack heat map (simulated GPU temperature)</h2>
+    <div class="legend">
+      <span><i style="background:var(--ok)"></i>normal &lt; 80 °C</span>
+      <span><i style="background:var(--yellow)"></i>warning 80–85 °C</span>
+      <span><i style="background:var(--bad)"></i>overheating ≥ 85 °C</span>
+      <span><i style="background:#5a2622;outline:2px solid var(--bad)"></i>tripped (shut down)</span>
+    </div>
     <div class="cdu">CDU-1</div><div class="racks" id="racks1"></div>
     <div class="cdu">CDU-2</div><div class="racks" id="racks2"></div>
     <div class="stats">
@@ -92,26 +103,24 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  function heat(t) {
-    const stops = [[60, [63, 182, 139]], [78, [232, 196, 61]], [85, [232, 140, 61]], [92, [229, 83, 75]]];
-    if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
-    for (let i = 1; i < stops.length; i++) {
-      const [t1, c1] = stops[i], [t0, c0] = stops[i - 1];
-      if (t <= t1) { const f = (t - t0) / (t1 - t0); return `rgb(${c0.map((v, k) => Math.round(v + f * (c1[k] - v)))})`; }
-    }
-    return `rgb(${stops[stops.length - 1][1]})`;
-  }
+  // Temperature bands (simulated GPU °C). 85 °C matches the high-temp alarm and "hardware at risk".
+  const WARNING_C = 80, OVERHEATING_C = 85;
+  const band = (t) => (t >= OVERHEATING_C ? "overheating" : t >= WARNING_C ? "warning" : "normal");
+  const bandColor = { normal: "var(--ok)", warning: "var(--yellow)", overheating: "var(--bad)" };
 
   function renderPlant(p) {
     for (const [cdu, el] of [["CDU-1", $("racks1")], ["CDU-2", $("racks2")]]) {
-      el.innerHTML = p.racks.filter((r) => r.cdu === cdu).map((r) => `
-        <div class="rack ${r.tripped ? "tripped" : ""}" style="background:${r.tripped ? "#5a2622" : heat(r.gpu_c)};${r.tripped ? "color:#ffd3cf" : ""}">
+      el.innerHTML = p.racks.filter((r) => r.cdu === cdu).map((r) => {
+        const state = r.tripped ? "tripped" : band(r.gpu_c);
+        return `<div class="rack ${state}">
           <div class="id">${esc(r.id)}</div><div class="t">${r.gpu_c.toFixed(1)}°</div>
-          <div class="s">${r.tripped ? "TRIPPED" : ""}</div></div>`).join("");
+          <div class="s">${state.toUpperCase()}</div></div>`;
+      }).join("");
     }
     $("flow").textContent = p.flow_lpm.toFixed(0);
     $("pressure").textContent = p.pressure_kpa.toFixed(0);
     $("peak").textContent = p.peak_gpu_c.toFixed(1);
+    $("peak").style.color = bandColor[band(p.peak_gpu_c)];
     $("pumps").innerHTML = Object.entries(p.pumps).map(([id, pump]) => `
       <div class="stat"><div class="v">${pump.speed_pct.toFixed(0)}%</div><div class="l">pump ${esc(id)}</div>
       <div class="bar"><div style="width:${pump.speed_pct}%;background:${pump.speed_pct < 40 && pump.running ? "var(--bad)" : "var(--info)"}"></div></div></div>`).join("");

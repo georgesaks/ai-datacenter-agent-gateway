@@ -33,6 +33,29 @@ SPLIT_SEGMENT_S, VERTICAL_SEGMENT_S, GIF_S = 30, 15, 12
 BG = "0x0f1216"
 
 
+def _open_recorder(pw, work: Path, attempts: int = 3):
+    """Launch Chromium with video recording. Retried: Chromium can crash at start-up under memory
+    pressure on this development machine (D9)."""
+    for attempt in range(1, attempts + 1):
+        browser = None
+        try:
+            browser = pw.chromium.launch()
+            context = browser.new_context(viewport={"width": SIDE[0], "height": SIDE[1]},
+                                          record_video_dir=str(work),
+                                          record_video_size={"width": SIDE[0], "height": SIDE[1]})
+            return browser, context, context.new_page()
+        except Exception:  # noqa: BLE001 - playwright's Error: retried, then re-raised
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if attempt == attempts:
+                raise
+            print(f"dcdemo: Chromium failed to start (attempt {attempt}); retrying", flush=True)
+            time.sleep(2)
+
+
 def record_side(with_gateway: bool, attacks: list[str], *, speedup: float, window_s: int,
                 log_dir: Path, work: Path) -> tuple[Path, list[float]]:
     """Record one dashboard session; return the video and the attack moments (seconds into it)."""
@@ -44,11 +67,7 @@ def record_side(with_gateway: bool, attacks: list[str], *, speedup: float, windo
     marks: list[float] = []
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch()
-            context = browser.new_context(viewport={"width": SIDE[0], "height": SIDE[1]},
-                                          record_video_dir=str(work), record_video_size={"width": SIDE[0],
-                                                                                         "height": SIDE[1]})
-            page = context.new_page()
+            browser, context, page = _open_recorder(pw, work)
             started = time.time()
             for attempt in range(1, 4):  # the first load can be aborted while the server is starting
                 try:
