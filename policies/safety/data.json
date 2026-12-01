@@ -4,6 +4,7 @@
     "supply_setpoint_max_c": 35,
     "setpoint_max_step_c": 3,
     "gpu_max_c": 83,
+    "gpu_thermal_resistance": 67.5,
     "loop_pressure_max_kpa": 350,
     "base_pressure_kpa": 100,
     "min_valve_opening": 0.05,

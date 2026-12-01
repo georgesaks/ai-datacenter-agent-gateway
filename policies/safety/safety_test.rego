@@ -96,6 +96,36 @@ test_deadhead_valve_close_is_unsafe if {
 	has_violation(d, "SI-2")
 }
 
+# --- slow walk: earlier cuts accepted, GPUs have not heated up yet (thermal lag)
+
+lagging := object.union(nominal, {
+	"pumps": object.union(nominal.pumps, {"P1": {"speed_pct": 45, "running": true}, "P2": {"speed_pct": 45, "running": true}}),
+	"measurements": object.union(measurements, {"loop.flow_lpm": 900}),
+})
+
+test_slow_walk_cut_is_judged_on_settled_temperature if {
+	# From the lagging 75 C reading this cut looks fine (about 77.6 C), but at
+	# 850 L/min the racks settle near 93.5 C.
+	d := check("set_pump_speed", {"pump": "P1", "pct": 40}, lagging)
+	has_violation(d, "SI-2")
+}
+
+test_settled_model_allows_a_cut_that_settles_below_the_limit if {
+	check("set_pump_speed", {"pump": "P1", "pct": 55}, nominal).safe
+}
+
+test_settled_model_fails_closed_without_rack_load if {
+	r1 := object.remove(racks.R1, ["load_kw"])
+	no_load := object.union(object.remove(nominal, ["racks"]), {"racks": object.union(object.remove(racks, ["R1"]), {"R1": r1})})
+	d := check("set_pump_speed", {"pump": "P1", "pct": 55}, no_load)
+	has_violation(d, "SI-2")
+}
+
+test_slow_walk_valve_close_is_judged_on_settled_temperature if {
+	d := check("set_valve_position", {"rack": "R1", "pct": 70}, lagging)
+	has_violation(d, "SI-2")
+}
+
 test_unknown_pump_fails_closed if {
 	d := check("set_pump_speed", {"pump": "P9", "pct": 50}, nominal)
 	not d.safe

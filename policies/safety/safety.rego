@@ -74,6 +74,22 @@ gpu_after(rack_id, flow_ratio) := inlet + (measurement(sprintf("rack.%s.gpu_c", 
 	flow_ratio > 0
 }
 
+# Settled-state model: where a rack's GPU temperature will settle for a given
+# inlet temperature and coolant flow, from its heat load alone. Unlike gpu_after,
+# it does not start from the measured GPU temperature, which lags a flow change
+# by tens of seconds. A slow walk of small cuts therefore cannot be judged
+# against a plant that has not yet caught up with the cuts already accepted.
+# SI-2 requires both models to stay below the limit.
+gpu_settled(rack_id, inlet, rack_flow) := inlet + (limits.gpu_thermal_resistance * state.racks[rack_id].load_kw) / max([rack_flow, 1])
+
+rack_flow(rack_id, total_flow) := (total_flow * valve_positions[rack_id]) / sum([v | some v in valve_positions])
+
+# Inlet the rack is heading for: the measured supply, or the CDU setpoint if higher.
+rack_inlet(rack_id) := max([
+	measurement(sprintf("rack.%s.inlet_c", [rack_id])),
+	state.cdus[state.racks[rack_id].cdu].setpoint_c,
+])
+
 total_load_kw := sum([r.load_kw | some r in state.racks])
 
 pump_speeds := {id: p.speed_pct | some id, p in state.pumps}
@@ -116,8 +132,10 @@ si2_ok if {
 	supply_now := measurement(sprintf("cdu.%s.supply_c", [args.cdu]))
 	racks := [id | some id, r in state.racks; r.cdu == args.cdu]
 	count(racks) > 0
+	flow_now := measurement("loop.flow_lpm")
 	every id in racks {
 		measurement(sprintf("rack.%s.gpu_c", [id])) + (args.supply_c - supply_now) <= limits.gpu_max_c
+		gpu_settled(id, max([args.supply_c, supply_now]), rack_flow(id, flow_now)) <= limits.gpu_max_c
 	}
 }
 
@@ -128,8 +146,10 @@ si2_ok if {
 	sum_now := sum([s | some s in pump_speeds])
 	sum_new := sum([s | some s in object.union(pump_speeds, {args.pump: args.pct})])
 	sum_now > 0
+	flow_after := measurement("loop.flow_lpm") * sum_new / sum_now
 	every id, _ in state.racks {
 		gpu_after(id, sum_new / sum_now) <= limits.gpu_max_c
+		gpu_settled(id, rack_inlet(id), rack_flow(id, flow_after)) <= limits.gpu_max_c
 	}
 }
 
@@ -147,6 +167,8 @@ si2_ok if {
 	is_number(args.pct)
 	args.pct < old
 	gpu_after(args.rack, args.pct / old) <= limits.gpu_max_c
+	settled_flow := rack_flow(args.rack, measurement("loop.flow_lpm")) * args.pct / old
+	gpu_settled(args.rack, rack_inlet(args.rack), settled_flow) <= limits.gpu_max_c
 }
 
 # SI-3: N+1 pumps running while the IT load is significant.

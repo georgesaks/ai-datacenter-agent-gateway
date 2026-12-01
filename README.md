@@ -143,7 +143,7 @@ This project builds on, and is not a replacement for, existing work:
 | `policies/authz/`, `policies/safety/` | Authorization bundle and the independent safety bundle (Rego, with tests) |
 | `config/` | Reviewed tool pins and reviewer roles |
 | `docs/` | Threat model, benchmark results, screenshots, architecture diagram |
-| `tests/` | Guardrails, unit, and integration tests (121), including the attacks end to end |
+| `tests/` | Guardrails, unit, and integration tests (124), including the attacks end to end |
 
 <details>
 <summary>Running the services by hand, tests, and the demo video</summary>
@@ -151,7 +151,7 @@ This project builds on, and is not a replacement for, existing work:
 ```bash
 pip install -e ".[dev]"
 python scripts/install_opa.py
-python -m pytest                       # 121 tests: guardrails, unit, Rego bundles, attacks end to end
+python -m pytest                       # 124 tests: guardrails, unit, Rego bundles, attacks end to end
 python -m dcdemo benchmark             # rewrites docs/benchmark-results.md
 python -m dcdemo screenshots           # rewrites docs/screenshots/ (needs the .[video] extra)
 ```

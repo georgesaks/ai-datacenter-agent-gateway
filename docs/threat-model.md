@@ -110,7 +110,7 @@ All limits below are **simulation parameters**, illustrative and not engineering
 | ID | Invariant | Prevents |
 |---|---|---|
 | SI-1 | Coolant supply temperature setpoint stays within the configured envelope; change per action ≤ configured step | C1 |
-| SI-2 | Predicted rack inlet/GPU temperature after the action stays below the trip limit for every rack | C1 |
+| SI-2 | Predicted rack inlet/GPU temperature after the action stays below the trip limit for every rack. Two models must both pass: one projects from the measured GPU temperature, and one predicts the settled temperature from heat load and commanded flow, so a slow walk of small cuts cannot exploit thermal lag | C1 |
 | SI-3 | At least N+1 cooling pumps remain running while IT load is above the configured threshold | C1, C3 |
 | SI-4 | No valve close that would deadhead a running pump; predicted loop pressure stays within limits | C3 |
 | SI-5 | No drain/vent while the loop serves a powered rack | C3 |
